@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baixar Formigueiro LDZ</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0c3542; color: #f8e6d1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 640px); }
+    .card { background: #123f4d; border: 1px solid #48727a; border-radius: 24px; padding: clamp(20px, 5vw, 40px); }
+    img { display: block; width: 100%; border-radius: 14px; margin-bottom: 24px; }
+    h1 { font-size: clamp(1.8rem, 6vw, 3rem); line-height: 1.1; margin: 0 0 12px; }
+    p { line-height: 1.5; color: #c6d9d9; }
+    .downloads { display: grid; gap: 12px; margin-top: 24px; }
+    a, button { font: inherit; font-weight: 700; border-radius: 12px; padding: 16px; }
+    a { display: block; background: #d7ec58; color: #082732; text-decoration: none; text-align: center; }
+    a + a { background: #214b56; color: #f8e6d1; border: 1px solid #648b93; }
+    a:focus-visible, button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+    button { border: 1px solid #648b93; background: transparent; color: #f8e6d1; cursor: pointer; }
+    .note { font-size: .9rem; margin-bottom: 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img src="https://raw.githubusercontent.com/ludezam/Formigueiro-LDZ/main/app/src/main/res/drawable-xhdpi/tv_banner.png" alt="" onerror="this.hidden=true">
+    <h1>Formigueiro LDZ</h1>
+    <p>Baixe a versão mais recente para seu dispositivo.</p>
+    <div id="automatic" hidden>
+      <p id="status" role="status"></p>
+      <button id="cancel" type="button">Escolher manualmente</button>
+    </div>
+    <div class="downloads">
+      <a id="tv" href="https://github.com/ludezam/Formigueiro-LDZ/releases/latest/download/Formigueiro-LDZ-android-tv.apk">Baixar para Android TV</a>
+      <a id="phone" href="https://github.com/ludezam/Formigueiro-LDZ/releases/latest/download/Formigueiro-LDZ-celular.apk">Baixar para celular Android</a>
+    </div>
+    <p class="note">Se o download não começar, escolha uma das versões acima. O Android pode solicitar autorização para instalar aplicativos desta fonte.</p>
+  </main>
+  <script>
+    (() => {
+      const ua = navigator.userAgent;
+      const isTv = /Android TV|GoogleTV|Google TV|SmartTV|Smart-TV|BRAVIA|SHIELD|TV;|TV Build/i.test(ua)
+        || /\bAFT[A-Z0-9]{2,}\b/.test(ua);
+      const isPhone = /Android/i.test(ua) && /Mobile/i.test(ua) && !isTv && !/Downloader/i.test(ua);
+      if (!isTv && !isPhone) return;
+      const automatic = document.getElementById('automatic');
+      const target = document.getElementById(isTv ? 'tv' : 'phone');
+      automatic.hidden = false;
+      document.getElementById('status').textContent =
+        'Versão ' + (isTv ? 'Android TV' : 'celular') + ' detectada. Iniciando download…';
+      const timer = window.setTimeout(() => { window.location.href = target.href; }, 1200);
+      document.getElementById('cancel').addEventListener('click', () => {
+        window.clearTimeout(timer);
+        automatic.hidden = true;
+      });
+      document.querySelectorAll('.downloads a').forEach(link =>
+        link.addEventListener('click', () => window.clearTimeout(timer)));
+    })();
+  </script>
+</body>
+</html>

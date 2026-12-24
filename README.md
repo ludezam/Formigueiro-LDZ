@@ -25,5 +25,7 @@ Em outro computador, use o Gradle Wrapper com `:app:assembleTvDebug` e
 
 Os APKs de depuração são assinados para instalação direta. Os dois arquivos
 estão disponíveis nos [lançamentos](https://github.com/ludezam/Formigueiro-LDZ/releases).
+A [página de download](https://ludezam.github.io/Formigueiro-LDZ/) identifica
+dispositivos compatíveis e oferece escolha manual quando necessário.
 O GitHub Actions compila as duas versões e disponibiliza os arquivos como artefatos.
 A assinatura de uma compilação local pode diferir da assinatura do Actions.
