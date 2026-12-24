@@ -231,6 +231,36 @@ final class GameEngine {
 
     int exposedCell(int color) { return findExposed(color); }
 
+    // Coordinates in the padded grid include one empty row/column around the board.
+    private static final int[] SIDES = {0, 2, 3, 1};
+
+    private boolean edgeAlive(int row, int col, int side) {
+        if (row < 0 || row >= getRows() || col < 0 || col >= getCols()) return false;
+        int index = (row * getCols() + col) * 4 + side;
+        return index < outlineAlive.length && outlineAlive[index];
+    }
+
+    private boolean blockedBetween(int row, int col, int nextRow, int nextCol, int direction) {
+        return edgeAlive(row - 1, col - 1, SIDES[direction])
+            || edgeAlive(nextRow - 1, nextCol - 1, SIDES[direction ^ 1]);
+    }
+
+    private boolean coloredExposed(int row, int col, boolean[][] outside) {
+        int r = row + 1, c = col + 1;
+        for (int d = 0; d < 4; d++) {
+            int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d];
+            if (outside[nr][nc] && !blockedBetween(r, c, nr, nc, d)) return true;
+        }
+        return false;
+    }
+
+    private boolean outlineExposed(int edge, boolean[][] outside) {
+        int cell = edge / 4, side = edge % 4, cols = getCols();
+        int r = cell / cols + 1, c = cell % cols + 1;
+        int direction = side == 0 ? 0 : side == 1 ? 3 : side == 2 ? 1 : 2;
+        return outside[r][c] || outside[r + OUTSIDE_DR[direction]][c + OUTSIDE_DC[direction]];
+    }
+
     int[] exposedCells(int color) {
         if (board == null) return new int[0];
         boolean[][] outside = outsideEmpty();
@@ -238,8 +268,8 @@ final class GameEngine {
         int count = 0;
         for (int row = 0; row < getRows(); row++) for (int col = 0; col < getCols(); col++) {
             Cell cell = board[row][col];
-            if (cell.alive && cell.color == color && (outside[row][col + 1] || outside[row + 2][col + 1]
-                    || outside[row + 1][col] || outside[row + 1][col + 2])) found[count++] = row * getCols() + col;
+            if (cell.alive && cell.color == color && coloredExposed(row, col, outside))
+                found[count++] = row * getCols() + col;
         }
         return java.util.Arrays.copyOf(found, count);
     }
@@ -247,10 +277,12 @@ final class GameEngine {
     int nextExposedCell(int color, boolean[] reserved) {
         if (board == null) return -1;
         if (color == BLACK_COLOR) {
+            boolean[][] outside = outsideEmpty();
             int base = getRows() * getCols();
             for (int i = 0; i < outlineAlive.length; i++) {
                 int target = base + i;
-                if (outlineAlive[i] && (reserved == null || target >= reserved.length || !reserved[target])) return target;
+                if (outlineAlive[i] && outlineExposed(i, outside)
+                        && (reserved == null || target >= reserved.length || !reserved[target])) return target;
             }
             return -1;
         }
@@ -259,8 +291,7 @@ final class GameEngine {
             int index = row * getCols() + col;
             Cell cell = board[row][col];
             if (cell.alive && cell.color == color && (reserved == null || index >= reserved.length || !reserved[index])
-                    && (outside[row][col + 1] || outside[row + 2][col + 1]
-                    || outside[row + 1][col] || outside[row + 1][col + 2])) return index;
+                    && coloredExposed(row, col, outside)) return index;
         }
         return -1;
     }
@@ -294,7 +325,8 @@ final class GameEngine {
             int pos = outsideQueue[head++], r = pos / w, c = pos % w;
             for (int d = 0; d < 4; d++) {
                 int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d];
-                if (nr < 0 || nr >= h || nc < 0 || nc >= w || !outside[nr][nc]) continue;
+                if (nr < 0 || nr >= h || nc < 0 || nc >= w || !outside[nr][nc]
+                        || blockedBetween(r, c, nr, nc, d)) continue;
                 int next = nr * w + nc;
                 if (outsideParent[next] >= 0) continue;
                 outsideParent[next] = pos;
@@ -306,20 +338,24 @@ final class GameEngine {
         int tileCount = rows * cols;
         if (cellIndex >= tileCount) {
             int edge = cellIndex - tileCount, row = edge / 4 / cols, col = edge / 4 % cols, side = edge % 4;
-            int neighbor = side == 0 ? row * w + col + 1 : side == 1 ? (row + 1) * w + col + 2
-                : side == 2 ? (row + 2) * w + col + 1 : (row + 1) * w + col;
             if (edge < 0 || edge >= outlineAlive.length || !outlineAlive[edge]) return 0;
-            target = neighbor; bestDistance = outsideDistance[neighbor];
+            int r = row + 1, c = col + 1;
+            int direction = side == 0 ? 0 : side == 1 ? 3 : side == 2 ? 1 : 2;
+            int owner = r * w + c, neighbor = (r + OUTSIDE_DR[direction]) * w + c + OUTSIDE_DC[direction];
+            if (outsideDistance[owner] >= 0) { target = owner; bestDistance = outsideDistance[owner]; }
+            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) {
+                target = neighbor; bestDistance = outsideDistance[neighbor];
+            }
         } else {
             int row = cellIndex / cols, col = cellIndex % cols;
-            int neighbor = row * w + col + 1;
-            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) { target = neighbor; bestDistance = outsideDistance[neighbor]; }
-            neighbor = (row + 1) * w + col + 2;
-            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) { target = neighbor; bestDistance = outsideDistance[neighbor]; }
-            neighbor = (row + 2) * w + col + 1;
-            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) { target = neighbor; bestDistance = outsideDistance[neighbor]; }
-            neighbor = (row + 1) * w + col;
-            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) { target = neighbor; bestDistance = outsideDistance[neighbor]; }
+            int r = row + 1, c = col + 1;
+            for (int d = 0; d < 4; d++) {
+                int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d], neighbor = nr * w + nc;
+                if (!blockedBetween(r, c, nr, nc, d) && outsideDistance[neighbor] >= 0
+                        && outsideDistance[neighbor] < bestDistance) {
+                    target = neighbor; bestDistance = outsideDistance[neighbor];
+                }
+            }
         }
         if (target < 0 || bestDistance < 0 || route == null || route.length < bestDistance + 1) return 0;
         int routeCount = 0, cursor = target;
@@ -339,7 +375,7 @@ final class GameEngine {
         if (board == null || index < 0) return false;
         if (color == BLACK_COLOR) {
             int edge = index - getRows() * getCols();
-            return outlineRemaining > 0 && edge >= 0 && edge < outlineAlive.length && outlineAlive[edge];
+            return edge >= 0 && edge < outlineAlive.length && outlineAlive[edge] && outlineExposed(edge, outsideEmpty());
         }
         if (index >= getRows() * getCols()) return false;
         int cols = getCols();
@@ -347,8 +383,7 @@ final class GameEngine {
         Cell cell = board[row][col];
         if (!cell.alive || cell.color != color) return false;
         boolean[][] outside = outsideEmpty();
-        return outside[row][col + 1] || outside[row + 2][col + 1]
-            || outside[row + 1][col] || outside[row + 1][col + 2];
+        return coloredExposed(row, col, outside);
     }
 
     boolean collectCell(int slotIndex, int cellIndex) {
@@ -359,6 +394,7 @@ final class GameEngine {
             int edge = cellIndex - getRows() * getCols();
             outlineAlive[edge] = false;
             outlineRemaining--;
+            outsideDirty = true;
         } else {
             int cols = getCols();
             board[cellIndex / cols][cellIndex % cols].alive = false;
@@ -389,21 +425,14 @@ final class GameEngine {
         }
     }
 
-    private boolean allSlotsFull() {
+    boolean allSlotsFull() {
         for (Group group : slots) if (group == null) return false;
         return true;
     }
 
     private boolean anySlotCanMove() {
-        for (Group group : slots) if (group != null && group.color == BLACK_COLOR && outlineRemaining > 0) return true;
-        boolean[][] outside = outsideEmpty();
         for (Group group : slots) {
-            if (group == null || group.color == BLACK_COLOR) continue;
-            for (int r = 0; r < getRows(); r++) for (int c = 0; c < getCols(); c++) {
-                Cell cell = board[r][c];
-                if (cell.alive && cell.color == group.color && (outside[r][c + 1] || outside[r + 2][c + 1]
-                        || outside[r + 1][c] || outside[r + 1][c + 2])) return true;
-            }
+            if (group != null && nextExposedCell(group.color, null) >= 0) return true;
         }
         return false;
     }
@@ -436,11 +465,8 @@ final class GameEngine {
         addIsolatedTiles();
         boardRevision++;
         createOutline();
-        List<Group> blackGroups = new ArrayList<>();
-        addOutlineGroups(blackGroups);
-        List<Group> colorGroups = buildSafePlan();
         queue.clear();
-        queue.addAll(mixGroups(colorGroups, blackGroups));
+        queue.addAll(buildSafePlan());
         for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
         for (int i = 0; i < slots.length; i++) slots[i] = null;
     }
@@ -472,29 +498,6 @@ final class GameEngine {
         }
         int index = candidates.get(random.nextInt(candidates.size()));
         return catalog.get(figureBag.remove(index));
-    }
-
-    private void addOutlineGroups(List<Group> destination) {
-        int remaining = outlineRemaining;
-        while (remaining > 0) {
-            int count = Math.min(remaining, 5 + random.nextInt(10));
-            destination.add(new Group(BLACK_COLOR, count, count));
-            remaining -= count;
-        }
-    }
-
-    // Preserve the winning order of colored groups while distributing the outline
-    // groups throughout it. A player can always follow this order one at a time.
-    private List<Group> mixGroups(List<Group> colors, List<Group> blacks) {
-        List<Group> mixed = new ArrayList<>(colors.size() + blacks.size());
-        int color = 0, black = 0;
-        while (color < colors.size() || black < blacks.size()) {
-            int colorsLeft = colors.size() - color, blacksLeft = blacks.size() - black;
-            if (blacksLeft > 0 && (colorsLeft == 0 || random.nextInt(colorsLeft + blacksLeft) < blacksLeft))
-                mixed.add(blacks.get(black++));
-            else mixed.add(colors.get(color++));
-        }
-        return mixed;
     }
 
     private void addIsolatedTiles() {
@@ -545,32 +548,35 @@ final class GameEngine {
             if (outside[r + 2][c + 1]) { outlineAlive[base + 2] = true; outlineRemaining++; }
             if (outside[r + 1][c]) { outlineAlive[base + 3] = true; outlineRemaining++; }
         }
-    }
-
-    private int getLiveOutlineCount() {
-        int count = 0;
-        for (boolean alive : outlineAlive) if (alive) count++;
-        return count;
+        outsideDirty = true;
     }
 
     private List<Group> buildSafePlan() {
         Cell[][] original = copyBoard(board);
-        int originalRemaining = remainingCells;
+        boolean[] originalOutline = outlineAlive.clone();
+        int originalRemaining = remainingCells, originalOutlineRemaining = outlineRemaining;
         List<Group> plan = new ArrayList<>();
-        while (getRemainingCells() > 0) {
+        while (getTotalRemaining() > 0) {
             boolean[] available = exposedColors();
             List<Integer> choices = new ArrayList<>();
             for (int i = 0; i < available.length; i++) if (available[i]) choices.add(i);
+            if (nextExposedCell(BLACK_COLOR, null) >= 0) choices.add(BLACK_COLOR);
             if (choices.isEmpty()) break;
             int color = choices.get(random.nextInt(choices.size()));
             int count = 0;
             int typicalLimit = Math.max(5, 18 - Math.min(13, level));
-            int max = 1 + random.nextInt(random.nextInt(5) == 0 ? MAX_ANTS_PER_GROUP : typicalLimit);
+            int max = color == BLACK_COLOR ? 5 + random.nextInt(10)
+                : 1 + random.nextInt(random.nextInt(5) == 0 ? MAX_ANTS_PER_GROUP : typicalLimit);
             while (count < max) {
-                int found = findExposed(color);
+                int found = nextExposedCell(color, null);
                 if (found < 0) break;
-                board[found / getCols()][found % getCols()].alive = false;
-                remainingCells--;
+                if (color == BLACK_COLOR) {
+                    outlineAlive[found - getRows() * getCols()] = false;
+                    outlineRemaining--;
+                } else {
+                    board[found / getCols()][found % getCols()].alive = false;
+                    remainingCells--;
+                }
                 outsideDirty = true;
                 count++;
             }
@@ -578,6 +584,8 @@ final class GameEngine {
         }
         board = original;
         remainingCells = originalRemaining;
+        outlineAlive = originalOutline;
+        outlineRemaining = originalOutlineRemaining;
         outsideCache = null;
         outsideDirty = true;
         return plan;
@@ -601,7 +609,7 @@ final class GameEngine {
         for (int r = 0; r < getRows(); r++) for (int c = 0; c < getCols(); c++) {
             Cell cell = board[r][c];
             if (!cell.alive) continue;
-            if (outside[r][c + 1] || outside[r + 2][c + 1] || outside[r + 1][c] || outside[r + 1][c + 2]) result[cell.color] = true;
+            if (coloredExposed(r, c, outside)) result[cell.color] = true;
         }
         return result;
     }
@@ -611,7 +619,7 @@ final class GameEngine {
         boolean[][] outside = outsideEmpty();
         for (int r = 0; r < getRows(); r++) for (int c = 0; c < getCols(); c++) {
             Cell cell = board[r][c];
-            if (cell.alive && cell.color == color && (outside[r][c + 1] || outside[r + 2][c + 1] || outside[r + 1][c] || outside[r + 1][c + 2])) return r * getCols() + c;
+            if (cell.alive && cell.color == color && coloredExposed(r, c, outside)) return r * getCols() + c;
         }
         return -1;
     }
@@ -633,7 +641,8 @@ final class GameEngine {
             int pos = outsideQueue[head++], r = pos / w, c = pos % w;
             for (int i = 0; i < 4; i++) {
                 int nr = r + OUTSIDE_DR[i], nc = c + OUTSIDE_DC[i];
-                if (nr < 0 || nr >= h || nc < 0 || nc >= w || outsideCache[nr][nc]) continue;
+                if (nr < 0 || nr >= h || nc < 0 || nc >= w || outsideCache[nr][nc]
+                        || blockedBetween(r, c, nr, nc, i)) continue;
                 boolean empty = nr == 0 || nc == 0 || nr == h - 1 || nc == w - 1 || !board[nr - 1][nc - 1].alive;
                 if (empty) {
                     outsideCache[nr][nc] = true;
@@ -649,7 +658,7 @@ final class GameEngine {
         if (phase != Phase.PLAYING || board == null) return;
         try {
             JSONObject root = new JSONObject();
-            root.put("rules_version", 2);
+            root.put("rules_version", 3);
             root.put("cleaned", cleaned); root.put("level", level); root.put("figure", figureName);
             JSONArray remainingFigures = new JSONArray();
             for (String name : figureBag) remainingFigures.put(name);
@@ -742,40 +751,14 @@ final class GameEngine {
             JSONArray savedSlots = root.getJSONArray("slots");
             for (int i = 0; i < slots.length; i++) slots[i] = readGroup(savedSlots.get(i));
             if (legacyOutline && remainingCells > 0) {
-                // Preserve every unfinished group when upgrading an older run.
-                // Put them behind the new outline so no slot becomes trapped.
-                List<Group> priorGroups = new ArrayList<>();
-                for (int i = 0; i < slots.length; i++) {
-                    if (slots[i] != null) priorGroups.add(slots[i]);
-                    slots[i] = null;
-                }
-                for (Group group : options) if (group != null) priorGroups.add(group);
-                priorGroups.addAll(queue);
                 createOutline();
-                queue.clear();
-                addOutlineGroups(queue);
-                queue.addAll(priorGroups);
-                for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
             }
-            if (root.optInt("rules_version", 1) < 2) {
-                List<Group> colors = new ArrayList<>(), blacks = new ArrayList<>();
-                List<Group> pending = new ArrayList<>();
-                for (Group group : options) if (group != null) pending.add(group);
-                pending.addAll(queue);
-                for (Group group : pending) {
-                    if (group == null) continue;
-                    if (group.color != BLACK_COLOR) colors.add(group);
-                    else {
-                        int left = group.remaining;
-                        while (left > 0) {
-                            int count = Math.min(left, 5 + random.nextInt(10));
-                            blacks.add(new Group(BLACK_COLOR, count, count));
-                            left -= count;
-                        }
-                    }
-                }
+            if (root.optInt("rules_version", 1) < 3) {
+                // Keep the remaining board and rebuild groups in an accessible
+                // order under the new outline rules.
+                for (int i = 0; i < slots.length; i++) slots[i] = null;
                 queue.clear();
-                queue.addAll(mixGroups(colors, blacks));
+                queue.addAll(buildSafePlan());
                 for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
             }
             return true;

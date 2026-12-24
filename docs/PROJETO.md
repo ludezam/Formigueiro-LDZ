@@ -22,11 +22,13 @@ espaços de espera.
   bloco correspondente exposto em uma das quatro laterais do mosaico.
 - As formigas percorrem o contorno externo e não atravessam blocos.
 - Os grupos pretos são distribuídos entre os coloridos. Ambos podem trabalhar
-  ao mesmo tempo, enquanto houver peças acessíveis.
+  ao mesmo tempo, enquanto houver peças acessíveis. O contorno preto bloqueia
+  a passagem até que suas formigas retirem o trecho correspondente.
 - A geração acrescenta peças isoladas e varia o tamanho dos grupos para
   aumentar a dificuldade. A sequência gerada mantém uma ordem possível de vitória.
-- Depois que o último grupo é colocado nos espaços, as formigas trabalham com
-  o dobro da velocidade até concluir o mosaico.
+- Com os cinco espaços ocupados, as formigas trabalham com o dobro da
+  velocidade. A velocidade normal volta quando um espaço libera, exceto
+  quando não há mais grupos para escolher. Nesse caso, 2× continua até o fim.
 - Um espaço de espera só libera quando todas as formigas daquele grupo saem.
 - Os grupos e o mosaico são gerados para sempre haver uma sequência vencedora.
   Escolhas que ocupem os cinco espaços sem uma cor acessível podem travar a

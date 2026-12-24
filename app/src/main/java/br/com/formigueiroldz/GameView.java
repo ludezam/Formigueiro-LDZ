@@ -101,6 +101,7 @@ final class GameView extends View {
     private long lastTick;
     private long lastRunSaveAt;
     private long antClock, lastAntClockAt;
+    private boolean endRush;
     private long celebrationStartedAt;
     private GameEngine.Phase lastSeenPhase = GameEngine.Phase.HOME;
 
@@ -269,6 +270,7 @@ final class GameView extends View {
     }
 
     private void clearVisuals() {
+        endRush = false;
         antRunners.clear();
         for (int i = 0; i < groupFlights.length; i++) groupFlights[i] = null;
         for (int i = 0; i < nextAntSearchAt.length; i++) nextAntSearchAt[i] = 0L;
@@ -393,7 +395,7 @@ final class GameView extends View {
         }
         scene.mosaicStage(canvas, stageRect, min * .027f);
         float labelSize = min * (tv ? .031f : .043f);
-        text(canvas, engine.allGroupsPlaced() ? "Últimas formigas · 2×" : "Formigas em campo", slotsArea.left, slotsArea.top - min * .019f,
+        text(canvas, (endRush || engine.allSlotsFull()) ? "Formigas em campo · 2×" : "Formigas em campo", slotsArea.left, slotsArea.top - min * .019f,
             labelSize, CREAM, true, Paint.Align.LEFT);
         text(canvas, OCCUPIED_COUNTS[activeGroupCount()], slotsArea.right,
             slotsArea.top - min * .019f, labelSize, MUTED, false, Paint.Align.RIGHT);
@@ -505,9 +507,11 @@ final class GameView extends View {
     }
 
     private void updateAntClock(long now) {
+        if (engine.getPhase() != GameEngine.Phase.PLAYING) endRush = false;
+        else if (engine.allGroupsPlaced()) endRush = true;
         if (lastAntClockAt != 0) {
             long delta = Math.max(0L, now - lastAntClockAt);
-            antClock += delta * (engine.allGroupsPlaced() ? 2L : 1L);
+            antClock += delta * (endRush || engine.allSlotsFull() ? 2L : 1L);
         }
         lastAntClockAt = now;
     }
