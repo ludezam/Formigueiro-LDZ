@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'br.com.formigueiroldz'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'br.com.formigueiroldz'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    flavorDimensions += 'device'
+    productFlavors {
+        phone {
+            dimension 'device'
+            applicationIdSuffix '.celular'
+            versionNameSuffix '-celular'
+        }
+        tv {
+            dimension 'device'
+            applicationIdSuffix '.tv'
+            versionNameSuffix '-tv'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// OneDrive can briefly lock incremental files while syncing. Local builds may
+// pass -PformigueiroBuildDir=<path> to write intermediates outside the project.
+if (project.hasProperty('formigueiroBuildDir')) {
+    layout.buildDirectory.set(file(project.property('formigueiroBuildDir')))
+}

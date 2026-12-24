@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "figures": [
+    {
+      "name": "Morangos",
+      "rows": [
+        "...BB...BB...",
+        "..BBBB.BBBB..",
+        ".AAAAAAAAAAAA",
+        "AAAACAAAAACAA",
+        "AACAAAAAAAAAA",
+        "AAAAAAAAAAAAA",
+        ".AAAAAAAAAAA.",
+        "..AAAAAAAAA..",
+        "...AAAAAAA...",
+        "....AAAAA....",
+        ".....AAA.....",
+        "......A......"
+      ]
+    },
+    {
+      "name": "Borboleta listrada",
+      "rows": [
+        "...AB...BA...",
+        "..ABCC.CCBA..",
+        ".ABCDCCDCBA.",
+        "ABCDEDDDECBA",
+        "ABCDEFFEDCBA",
+        ".ABCDCCDCBA.",
+        "..ABCC.CCBA..",
+        "...AB...BA..."
+      ]
+    }
+  ]
+}

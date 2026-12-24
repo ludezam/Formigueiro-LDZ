@@ -5,25 +5,25 @@ regras acordadas e o plano visual estão em [docs/PROJETO.md](docs/PROJETO.md).
 
 ## Compilar
 
-O primeiro APK a gerar é o da Android TV. Neste ambiente, o script usa as
-ferramentas Android compartilhadas e salva o resultado em `dist/`:
+O script usa as ferramentas Android compartilhadas e salva os APKs em `dist/`.
+Para gerar a versão da Android TV, execute
 
 ```powershell
 .\scripts\build-apk.ps1 -Target tv
 ```
 
-Quando a versão da TV estiver pronta, o celular pode ser gerado em outra
-execução:
+Para gerar a versão do celular, execute
 
 ```powershell
 .\scripts\build-apk.ps1 -Target celular
 ```
 
-Em outro computador, use o Gradle Wrapper: `gradlew.bat :app:assembleTvDebug`.
+Em outro computador, use o Gradle Wrapper com `:app:assembleTvDebug` e
+`:app:assemblePhoneDebug`.
 
 ## Distribuição
 
-Os APKs de depuração são assinados para instalação por sideload. O workflow de
-GitHub Actions compila e publica o APK da TV em um lançamento quando uma tag
-`v*` é enviada.
-
+Os APKs de depuração são assinados para instalação direta. Os dois arquivos
+estão disponíveis nos [lançamentos](https://github.com/ludezam/Formigueiro-LDZ/releases).
+O GitHub Actions compila as duas versões e disponibiliza os arquivos como artefatos.
+A assinatura de uma compilação local pode diferir da assinatura do Actions.
