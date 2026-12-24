@@ -45,6 +45,7 @@ final class GameEngine {
     private final Group[] options = new Group[OPTION_COUNT];
     private final Group[] slots = new Group[SLOT_COUNT];
     private final List<Group> queue = new ArrayList<>();
+    private final List<String> figureBag = new ArrayList<>();
     private String figureName = "Maçã";
     private int cleaned;
     private int best;
@@ -176,6 +177,8 @@ final class GameEngine {
     void newRun() {
         cleaned = 0;
         level = 0;
+        figureBag.clear();
+        figureName = "";
         startFigure();
         phase = Phase.PLAYING;
         save();
@@ -195,7 +198,6 @@ final class GameEngine {
         // Only the three cards in the first row can be selected. Each column
         // advances independently so the planned safe sequence stays intact.
         if (phase != Phase.PLAYING || index < 0 || index >= 3 || options[index] == null) return false;
-        if (outlineRemaining > 0 && options[index].color != BLACK_COLOR) return false;
         int free = -1;
         for (int i = 0; i < slots.length; i++) if (slots[i] == null) { free = i; break; }
         if (free < 0) return false;
@@ -205,6 +207,13 @@ final class GameEngine {
         options[6 + column] = queue.isEmpty() ? null : queue.remove(0);
         save();
         return true;
+    }
+
+    boolean allGroupsPlaced() {
+        if (!queue.isEmpty()) return false;
+        for (Group group : options) if (group != null) return false;
+        for (Group group : slots) if (group != null) return true;
+        return false;
     }
 
     void tick() {
@@ -237,8 +246,7 @@ final class GameEngine {
 
     int nextExposedCell(int color, boolean[] reserved) {
         if (board == null) return -1;
-        if (outlineRemaining > 0) {
-            if (color != BLACK_COLOR) return -1;
+        if (color == BLACK_COLOR) {
             int base = getRows() * getCols();
             for (int i = 0; i < outlineAlive.length; i++) {
                 int target = base + i;
@@ -246,7 +254,6 @@ final class GameEngine {
             }
             return -1;
         }
-        if (color == BLACK_COLOR) return -1;
         boolean[][] outside = outsideEmpty();
         for (int row = 0; row < getRows(); row++) for (int col = 0; col < getCols(); col++) {
             int index = row * getCols() + col;
@@ -334,7 +341,7 @@ final class GameEngine {
             int edge = index - getRows() * getCols();
             return outlineRemaining > 0 && edge >= 0 && edge < outlineAlive.length && outlineAlive[edge];
         }
-        if (outlineRemaining > 0 || index >= getRows() * getCols()) return false;
+        if (index >= getRows() * getCols()) return false;
         int cols = getCols();
         int row = index / cols, col = index % cols;
         Cell cell = board[row][col];
@@ -388,13 +395,10 @@ final class GameEngine {
     }
 
     private boolean anySlotCanMove() {
-        if (outlineRemaining > 0) {
-            for (Group group : slots) if (group != null && group.color == BLACK_COLOR) return true;
-            return false;
-        }
+        for (Group group : slots) if (group != null && group.color == BLACK_COLOR && outlineRemaining > 0) return true;
         boolean[][] outside = outsideEmpty();
         for (Group group : slots) {
-            if (group == null) continue;
+            if (group == null || group.color == BLACK_COLOR) continue;
             for (int r = 0; r < getRows(); r++) for (int c = 0; c < getCols(); c++) {
                 Cell cell = board[r][c];
                 if (cell.alive && cell.color == group.color && (outside[r][c + 1] || outside[r + 2][c + 1]
@@ -406,25 +410,7 @@ final class GameEngine {
 
     private void startFigure() {
         int colorsNeeded = Math.min(COLOR_COUNT, 3 + Math.min(5, level / 3) + random.nextInt(2));
-        List<Figure> candidates = new ArrayList<>();
-        int maxComplexity = Math.min(FIGURES.length - 1, level / 3 + random.nextInt(2));
-        for (int i = 0; i <= maxComplexity; i++) {
-            int kinds = FIGURES[i].colorKinds();
-            if (kinds >= colorsNeeded && kinds <= colorsNeeded + 1) candidates.add(FIGURES[i]);
-        }
-        if (candidates.isEmpty()) {
-            int closest = Integer.MAX_VALUE;
-            for (Figure figure : FIGURES) {
-                int kinds = figure.colorKinds();
-                if (kinds >= colorsNeeded && kinds < closest) closest = kinds;
-            }
-            for (Figure figure : FIGURES) if (figure.colorKinds() == closest) candidates.add(figure);
-        }
-        for (Figure figure : downloadedFigures) {
-            if (figure.colorKinds() >= colorsNeeded && figure.colorKinds() <= colorsNeeded + 1) candidates.add(figure);
-        }
-        if (candidates.isEmpty()) candidates.add(FIGURES[FIGURES.length - 1]);
-        Figure figure = candidates.get(random.nextInt(candidates.size()));
+        Figure figure = takeNextFigure(colorsNeeded);
         figureName = figure.name;
         // Keep even late-game pictures legible. The new templates already
         // contain 80–160 removable tiles; doubling the grid made symbols tiny.
@@ -447,24 +433,103 @@ final class GameEngine {
         }
         outsideCache = null;
         outsideDirty = true;
+        addIsolatedTiles();
         boardRevision++;
         createOutline();
+        List<Group> blackGroups = new ArrayList<>();
+        addOutlineGroups(blackGroups);
+        List<Group> colorGroups = buildSafePlan();
         queue.clear();
-        addOutlineGroups(queue);
-        outlineRemaining = 0;
-        for (Group group : buildSafePlan()) queue.add(group);
-        outlineRemaining = getLiveOutlineCount();
+        queue.addAll(mixGroups(colorGroups, blackGroups));
         for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
         for (int i = 0; i < slots.length; i++) slots[i] = null;
+    }
+
+    private Figure takeNextFigure(int colorsNeeded) {
+        java.util.LinkedHashMap<String, Figure> catalog = new java.util.LinkedHashMap<>();
+        for (Figure figure : FIGURES) catalog.put(figure.name, figure);
+        for (Figure figure : downloadedFigures) if (!catalog.containsKey(figure.name)) catalog.put(figure.name, figure);
+        for (int i = figureBag.size() - 1; i >= 0; i--)
+            if (!catalog.containsKey(figureBag.get(i))) figureBag.remove(i);
+        if (figureBag.isEmpty()) {
+            figureBag.addAll(catalog.keySet());
+            java.util.Collections.shuffle(figureBag, random);
+            if (figureBag.size() > 1 && figureBag.get(0).equals(figureName))
+                java.util.Collections.swap(figureBag, 0, 1);
+        }
+        // Prefer a figure near the desired number of colors while retaining every
+        // other figure for this cycle.
+        int bestDistance = Integer.MAX_VALUE;
+        for (String name : figureBag) {
+            if (figureBag.size() > 1 && name.equals(figureName)) continue;
+            bestDistance = Math.min(bestDistance, Math.abs(catalog.get(name).colorKinds() - colorsNeeded));
+        }
+        List<Integer> candidates = new ArrayList<>();
+        for (int i = 0; i < figureBag.size(); i++) {
+            Figure figure = catalog.get(figureBag.get(i));
+            if (figureBag.size() > 1 && figure.name.equals(figureName)) continue;
+            if (Math.abs(figure.colorKinds() - colorsNeeded) == bestDistance) candidates.add(i);
+        }
+        int index = candidates.get(random.nextInt(candidates.size()));
+        return catalog.get(figureBag.remove(index));
     }
 
     private void addOutlineGroups(List<Group> destination) {
         int remaining = outlineRemaining;
         while (remaining > 0) {
-            int count = Math.min(MAX_ANTS_PER_GROUP, remaining);
+            int count = Math.min(remaining, 5 + random.nextInt(10));
             destination.add(new Group(BLACK_COLOR, count, count));
             remaining -= count;
         }
+    }
+
+    // Preserve the winning order of colored groups while distributing the outline
+    // groups throughout it. A player can always follow this order one at a time.
+    private List<Group> mixGroups(List<Group> colors, List<Group> blacks) {
+        List<Group> mixed = new ArrayList<>(colors.size() + blacks.size());
+        int color = 0, black = 0;
+        while (color < colors.size() || black < blacks.size()) {
+            int colorsLeft = colors.size() - color, blacksLeft = blacks.size() - black;
+            if (blacksLeft > 0 && (colorsLeft == 0 || random.nextInt(colorsLeft + blacksLeft) < blacksLeft))
+                mixed.add(blacks.get(black++));
+            else mixed.add(colors.get(color++));
+        }
+        return mixed;
+    }
+
+    private void addIsolatedTiles() {
+        int rows = getRows(), cols = getCols();
+        boolean[] used = new boolean[COLOR_COUNT];
+        for (Cell[] row : board) for (Cell cell : row) if (cell.alive) used[cell.color] = true;
+        List<Integer> colors = new ArrayList<>(), positions = new ArrayList<>();
+        for (int c = 0; c < used.length; c++) if (used[c]) colors.add(c);
+        for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) {
+            if (board[r][c].alive) continue;
+            boolean adjacent = false, nearby = false;
+            for (int dr = -2; dr <= 2; dr++) for (int dc = -2; dc <= 2; dc++) {
+                int nr = r + dr, nc = c + dc, distance = Math.abs(dr) + Math.abs(dc);
+                if (nr < 0 || nr >= rows || nc < 0 || nc >= cols || !board[nr][nc].alive) continue;
+                if (distance <= 1) adjacent = true;
+                if (distance == 2) nearby = true;
+            }
+            if (!adjacent && nearby) positions.add(r * cols + c);
+        }
+        java.util.Collections.shuffle(positions, random);
+        int limit = Math.min(8, 2 + level / 2), added = 0;
+        for (int position : positions) {
+            if (added >= limit || colors.isEmpty()) break;
+            int r = position / cols, c = position % cols;
+            boolean adjacent = false;
+            for (int d = 0; d < 4; d++) {
+                int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d];
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && board[nr][nc].alive) adjacent = true;
+            }
+            if (adjacent) continue;
+            board[r][c] = new Cell(colors.get(random.nextInt(colors.size())));
+            remainingCells++;
+            added++;
+        }
+        outsideDirty = true;
     }
 
     private void createOutline() {
@@ -499,7 +564,8 @@ final class GameEngine {
             if (choices.isEmpty()) break;
             int color = choices.get(random.nextInt(choices.size()));
             int count = 0;
-            int max = 1 + random.nextInt(MAX_ANTS_PER_GROUP);
+            int typicalLimit = Math.max(5, 18 - Math.min(13, level));
+            int max = 1 + random.nextInt(random.nextInt(5) == 0 ? MAX_ANTS_PER_GROUP : typicalLimit);
             while (count < max) {
                 int found = findExposed(color);
                 if (found < 0) break;
@@ -531,7 +597,6 @@ final class GameEngine {
     private boolean[] exposedColors() {
         boolean[] result = new boolean[COLOR_COUNT + 1];
         if (board == null) return result;
-        if (outlineRemaining > 0) { result[BLACK_COLOR] = true; return result; }
         boolean[][] outside = outsideEmpty();
         for (int r = 0; r < getRows(); r++) for (int c = 0; c < getCols(); c++) {
             Cell cell = board[r][c];
@@ -584,7 +649,11 @@ final class GameEngine {
         if (phase != Phase.PLAYING || board == null) return;
         try {
             JSONObject root = new JSONObject();
+            root.put("rules_version", 2);
             root.put("cleaned", cleaned); root.put("level", level); root.put("figure", figureName);
+            JSONArray remainingFigures = new JSONArray();
+            for (String name : figureBag) remainingFigures.put(name);
+            root.put("figure_bag", remainingFigures);
             JSONArray rows = new JSONArray();
             for (Cell[] row : board) {
                 JSONArray line = new JSONArray();
@@ -654,6 +723,18 @@ final class GameEngine {
                 }
             }
             cleaned = root.getInt("cleaned"); level = root.getInt("level"); figureName = root.optString("figure", "Mosaico");
+            figureBag.clear();
+            JSONArray savedFigures = root.optJSONArray("figure_bag");
+            if (savedFigures != null) {
+                for (int i = 0; i < savedFigures.length(); i++) {
+                    String name = savedFigures.optString(i, "");
+                    if (!name.isEmpty() && !figureBag.contains(name)) figureBag.add(name);
+                }
+            } else {
+                for (Figure figure : FIGURES) if (!figure.name.equals(figureName)) figureBag.add(figure.name);
+                for (Figure figure : downloadedFigures)
+                    if (!figure.name.equals(figureName) && !figureBag.contains(figure.name)) figureBag.add(figure.name);
+            }
             queue.clear(); JSONArray savedQueue = root.getJSONArray("queue");
             for (int i = 0; i < savedQueue.length(); i++) queue.add(readGroup(savedQueue.get(i)));
             JSONArray savedOptions = root.getJSONArray("options");
@@ -674,6 +755,27 @@ final class GameEngine {
                 queue.clear();
                 addOutlineGroups(queue);
                 queue.addAll(priorGroups);
+                for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
+            }
+            if (root.optInt("rules_version", 1) < 2) {
+                List<Group> colors = new ArrayList<>(), blacks = new ArrayList<>();
+                List<Group> pending = new ArrayList<>();
+                for (Group group : options) if (group != null) pending.add(group);
+                pending.addAll(queue);
+                for (Group group : pending) {
+                    if (group == null) continue;
+                    if (group.color != BLACK_COLOR) colors.add(group);
+                    else {
+                        int left = group.remaining;
+                        while (left > 0) {
+                            int count = Math.min(left, 5 + random.nextInt(10));
+                            blacks.add(new Group(BLACK_COLOR, count, count));
+                            left -= count;
+                        }
+                    }
+                }
+                queue.clear();
+                queue.addAll(mixGroups(colors, blacks));
                 for (int i = 0; i < options.length; i++) options[i] = queue.isEmpty() ? null : queue.remove(0);
             }
             return true;

@@ -100,6 +100,7 @@ final class GameView extends View {
     private float cachedOutlineLeft, cachedOutlineTop, cachedOutlineCell;
     private long lastTick;
     private long lastRunSaveAt;
+    private long antClock, lastAntClockAt;
     private long celebrationStartedAt;
     private GameEngine.Phase lastSeenPhase = GameEngine.Phase.HOME;
 
@@ -155,7 +156,7 @@ final class GameView extends View {
                 if (engine.getPhase() == GameEngine.Phase.GAME_OVER && lastSeenPhase != GameEngine.Phase.GAME_OVER) playSound("lose");
                 lastSeenPhase = engine.getPhase();
                 lastTick = now;
-            }
+            } else lastAntClockAt = 0;
             boolean animating = hasVisualAnimation();
             boolean tvDevice = (getResources().getConfiguration().uiMode
                 & android.content.res.Configuration.UI_MODE_TYPE_MASK)
@@ -181,7 +182,7 @@ final class GameView extends View {
     }
 
     void startLoop() {
-        if (!loopRunning) { loopRunning = true; lastTick = SystemClock.uptimeMillis(); handler.post(loop); }
+        if (!loopRunning) { loopRunning = true; lastAntClockAt = 0; lastTick = SystemClock.uptimeMillis(); handler.post(loop); }
     }
 
     private boolean hasVisualAnimation() {
@@ -258,8 +259,7 @@ final class GameView extends View {
 
     private boolean optionAvailable(int index) {
         GameEngine.Group group = engine.getOption(index);
-        return index >= 0 && index < 3 && group != null
-            && (engine.getOutlineRemaining() == 0 || group.color == GameEngine.BLACK_COLOR);
+        return index >= 0 && index < 3 && group != null;
     }
 
     private void moveOptionFocus(int direction) {
@@ -284,6 +284,7 @@ final class GameView extends View {
         }
         GameEngine.Group selected = engine.getOption(index);
         if (freeSlot < 0 || selected == null) return;
+        updateAntClock(SystemClock.uptimeMillis());
         GameEngine.Group[] old = {engine.getOption(index), engine.getOption(index + 3), engine.getOption(index + 6)};
         float fromX = optionRects[index].centerX(), fromY = optionRects[index].centerY();
         if (!engine.chooseOption(index)) return;
@@ -392,7 +393,7 @@ final class GameView extends View {
         }
         scene.mosaicStage(canvas, stageRect, min * .027f);
         float labelSize = min * (tv ? .031f : .043f);
-        text(canvas, "Formigas em campo", slotsArea.left, slotsArea.top - min * .019f,
+        text(canvas, engine.allGroupsPlaced() ? "Últimas formigas · 2×" : "Formigas em campo", slotsArea.left, slotsArea.top - min * .019f,
             labelSize, CREAM, true, Paint.Align.LEFT);
         text(canvas, OCCUPIED_COUNTS[activeGroupCount()], slotsArea.right,
             slotsArea.top - min * .019f, labelSize, MUTED, false, Paint.Align.RIGHT);
@@ -503,7 +504,16 @@ final class GameView extends View {
         boardCacheCanvas.restore();
     }
 
+    private void updateAntClock(long now) {
+        if (lastAntClockAt != 0) {
+            long delta = Math.max(0L, now - lastAntClockAt);
+            antClock += delta * (engine.allGroupsPlaced() ? 2L : 1L);
+        }
+        lastAntClockAt = now;
+    }
+
     private void advanceAnimations(long now) {
+        updateAntClock(now);
         boolean saveNeeded = false;
         for (int i = 0; i < columnShifts.length; i++) {
             if (columnShifts[i] != null && now - columnShifts[i].started >= 260) columnShifts[i] = null;
@@ -515,7 +525,7 @@ final class GameView extends View {
 
         for (int i = antRunners.size() - 1; i >= 0; i--) {
             AntRunner runner = antRunners.get(i);
-            long elapsed = now - runner.started;
+            long elapsed = antClock - runner.started;
             if (runner.stage == AntRunner.TO_BLOCK && elapsed >= ANT_TO_BLOCK_MS) {
                 GameEngine.Group group = engine.getSlot(runner.slotIndex);
                 if (group != null && engine.collectCell(runner.slotIndex, runner.targetCell)) {
@@ -528,7 +538,7 @@ final class GameView extends View {
                     float homeDistance = boardBounds.width() + boardBounds.height();
                     runner.homeDelta = shortestPerimeterDelta(runner.homeStartDistance, homeDistance, perimeterLength());
                     runner.slotIndex = -1;
-                    runner.started = now;
+                    runner.started = antClock;
                 } else antRunners.remove(i);
             } else if (runner.stage == AntRunner.TO_HOME && elapsed >= ANT_TO_HOME_MS) {
                 antRunners.remove(i);
@@ -544,8 +554,8 @@ final class GameView extends View {
         float startDistance = boardBounds.width();
         for (int slot = 0; slot < GameEngine.SLOT_COUNT; slot++) {
             GameEngine.Group group = engine.getSlot(slot);
-            if (group == null || groupFlights[slot] != null || now < nextAntSearchAt[slot]) continue;
-            nextAntSearchAt[slot] = now + 160L;
+            if (group == null || groupFlights[slot] != null || antClock < nextAntSearchAt[slot]) continue;
+            nextAntSearchAt[slot] = antClock + 160L;
             int launched = countOutboundAnts(slot);
             int waveLimit = Math.min(MAX_OUTBOUND_PER_SLOT, group.remaining);
             while (launched < waveLimit && antRunners.size() < MAX_ACTIVE_ANTS) {
@@ -556,7 +566,7 @@ final class GameView extends View {
                 if (routeCount == 0) break;
                 float targetDistance = outsideNodePerimeterDistance(route[0]);
                 AntRunner runner = new AntRunner(slot, target, group.color, targetDistance,
-                    slotRects[slot].centerX(), slotRects[slot].centerY(), now + slot * 40L + launched * ANT_STAGGER_MS);
+                    slotRects[slot].centerX(), slotRects[slot].centerY(), antClock + slot * 40L + launched * ANT_STAGGER_MS);
                 runner.approachRoute = route;
                 runner.approachCount = routeCount;
                 pointOnApproachRoute(runner, 1f, routePoint);
@@ -662,7 +672,7 @@ final class GameView extends View {
         for (AntRunner runner : antRunners) {
             float x, y;
             if (runner.stage == AntRunner.TO_BLOCK) {
-                float p = Math.max(0f, Math.min(1f, (now - runner.started) / (float) ANT_TO_BLOCK_MS));
+                float p = Math.max(0f, Math.min(1f, (antClock - runner.started) / (float) ANT_TO_BLOCK_MS));
                 if (p < .18f) {
                     float t = p / .18f;
                     if (t < .5f) {
@@ -685,7 +695,7 @@ final class GameView extends View {
                     y = routePoint[1] + (runner.targetY - routePoint[1]) * t;
                 }
             } else {
-                float p = Math.max(0f, Math.min(1f, (now - runner.started) / (float) ANT_TO_HOME_MS));
+                float p = Math.max(0f, Math.min(1f, (antClock - runner.started) / (float) ANT_TO_HOME_MS));
                 if (p < .10f) {
                     pointOnApproachRoute(runner, 1f, routePoint);
                     float t = p / .10f;
@@ -705,11 +715,11 @@ final class GameView extends View {
                 }
             }
             float antSize = Math.max(18f, cell * .48f);
-            if (runner.stage == AntRunner.TO_HOME && (now - runner.started) / (float) ANT_TO_HOME_MS > .88f) {
-                float shrink = Math.min(.78f, ((now - runner.started) / (float) ANT_TO_HOME_MS - .88f) / .12f * .78f);
+            if (runner.stage == AntRunner.TO_HOME && (antClock - runner.started) / (float) ANT_TO_HOME_MS > .88f) {
+                float shrink = Math.min(.78f, ((antClock - runner.started) / (float) ANT_TO_HOME_MS - .88f) / .12f * .78f);
                 antSize *= 1f - shrink;
             }
-            int frame = (int) ((now % 150L) * ANT_FRAMES / 150L + runner.targetCell) % ANT_FRAMES;
+            int frame = (int) ((antClock % 150L) * ANT_FRAMES / 150L + runner.targetCell) % ANT_FRAMES;
             drawAntSprite(canvas, x, y, antSize, runner.color, frame);
             if (runner.stage == AntRunner.TO_HOME) drawCarriedBlock(canvas, x + cell * .28f, y - cell * .15f, cell * .29f, runner.color);
         }
@@ -825,8 +835,7 @@ final class GameView extends View {
             card.set(left, top, left + cardW, top + cardH);
             GameEngine.Group group = engine.getOption(i);
             boolean selectable = row == 0;
-            boolean groupCanStart = group != null && (engine.getOutlineRemaining() == 0
-                || group.color == GameEngine.BLACK_COLOR);
+            boolean groupCanStart = group != null;
             scene.queueWell(canvas, card, selectable && groupCanStart,
                 selectable && groupCanStart && i == focusedOption && isTv());
             if (columnShifts[col] != null && now - columnShifts[col].started < 260) continue;
@@ -859,7 +868,7 @@ final class GameView extends View {
 
     private void drawCachedOptions(Canvas canvas, RectF area) {
         int width = Math.max(1, Math.round(area.width())), height = Math.max(1, Math.round(area.height()));
-        int signature = engine.getOutlineRemaining() > 0 ? 1 : 0;
+        int signature = 0;
         for (int i = 0; i < GameEngine.OPTION_COUNT; i++) {
             GameEngine.Group group = engine.getOption(i);
             signature = signature * 31 + (group == null ? 0 : 1 + group.color * 32 + group.remaining);
@@ -876,7 +885,7 @@ final class GameView extends View {
                 optionLocal.set(card.left - area.left, card.top - area.top, card.right - area.left, card.bottom - area.top);
                 GameEngine.Group group = engine.getOption(i);
                 boolean selectable = i < 3;
-                boolean canStart = group != null && (engine.getOutlineRemaining() == 0 || group.color == GameEngine.BLACK_COLOR);
+                boolean canStart = group != null;
                 scene.queueWell(optionsCacheCanvas, optionLocal, selectable && canStart, false);
                 if (group != null) drawGroupBadge(optionsCacheCanvas, optionLocal.centerX(), optionLocal.centerY(),
                     Math.min(optionLocal.width(), optionLocal.height()) * (selectable ? .44f : .35f), group);

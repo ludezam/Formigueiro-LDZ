@@ -11,6 +11,8 @@ espaços de espera.
 - Cada mosaico é uma figura reconhecível, como fruta, casa, inseto ou animal.
 - O jogo escolhe figuras e gera variações automaticamente. A sequência fica
   mais difícil em ritmo variável, até um patamar alto e finito de oito cores.
+- Cada figura do catálogo aparece uma vez por ciclo. A ordem é embaralhada e
+  a última figura não se repete na virada do ciclo.
 - Cada cor tem um símbolo fixo além da cor; o símbolo aparece no mosaico e no
   grupo de formigas correspondente.
 - Há cinco espaços de espera e até nove grupos visíveis numa grade 3×3.
@@ -19,6 +21,12 @@ espaços de espera.
 - Cada formiga leva um bloco da própria cor. Ela só sai quando encontra um
   bloco correspondente exposto em uma das quatro laterais do mosaico.
 - As formigas percorrem o contorno externo e não atravessam blocos.
+- Os grupos pretos são distribuídos entre os coloridos. Ambos podem trabalhar
+  ao mesmo tempo, enquanto houver peças acessíveis.
+- A geração acrescenta peças isoladas e varia o tamanho dos grupos para
+  aumentar a dificuldade. A sequência gerada mantém uma ordem possível de vitória.
+- Depois que o último grupo é colocado nos espaços, as formigas trabalham com
+  o dobro da velocidade até concluir o mosaico.
 - Um espaço de espera só libera quando todas as formigas daquele grupo saem.
 - Os grupos e o mosaico são gerados para sempre haver uma sequência vencedora.
   Escolhas que ocupem os cinco espaços sem uma cor acessível podem travar a
