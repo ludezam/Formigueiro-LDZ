@@ -19,6 +19,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 
@@ -34,6 +35,7 @@ final class GameView extends View {
     private static final int[] CONFETTI_COLORS = {GameEngine.COLORS[0][0], GameEngine.COLORS[1][0], GameEngine.COLORS[2][0], GameEngine.COLORS[3][0], GameEngine.COLORS[4][0], GameEngine.COLORS[5][0]};
     private static final float[] LEG_ANCHORS = {-.13f, .03f, .18f};
     private static final int MAX_ACTIVE_ANTS = 10;
+    private static final int BOARD_CHUNK_CELLS = 6;
     private static final int MAX_OUTBOUND_PER_SLOT = 2;
     private static final long ANT_TO_BLOCK_MS = 1200L;
     private static final long ANT_TO_HOME_MS = 1250L;
@@ -42,12 +44,15 @@ final class GameView extends View {
     private static final int ANT_CREAM_SPRITE = 9;
     private final GameEngine engine;
     private final SoundManager soundManager;
+    private final String versionLabel;
     private final GameSceneStyle scene;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Canvas boardCacheCanvas = new Canvas();
     private final Canvas optionsCacheCanvas = new Canvas();
+    private final Canvas wellsCacheCanvas = new Canvas();
     private final RectF optionLocal = new RectF();
     private final Rect antSource = new Rect();
+    private final Rect badgeSource = new Rect();
     private final RectF antDestination = new RectF();
     private final Paint spritePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path sharedPath = new Path();
@@ -87,12 +92,18 @@ final class GameView extends View {
     private long[] nextAntSearchAt = new long[GameEngine.SLOT_COUNT];
     private boolean[] reservedCells;
     private final List<AntRunner> antRunners = new ArrayList<>();
+    private final ArrayDeque<int[]> routeBuffers = new ArrayDeque<>();
     private RectF boardBounds = new RectF();
     private float boardLeft, boardTop, boardCell, nestX, nestY;
-    private Bitmap boardCache;
+    private Bitmap[] boardChunks;
+    private int chunkColumns;
     private Bitmap optionsCache;
+    private Bitmap wellsCache;
     private Bitmap antAtlas;
+    private Bitmap badgeAtlas;
+    private Bitmap carriedAtlas;
     private int optionsCacheSignature;
+    private int wellsCacheSignature = -1;
     private int boardCacheRows = -1, boardCacheCols = -1, boardCacheRevision = -1;
     private float boardCacheCell;
     private int cachedOutlineRemaining = -1;
@@ -102,6 +113,7 @@ final class GameView extends View {
     private long lastRunSaveAt;
     private long antClock, lastAntClockAt;
     private boolean endRush;
+    private boolean gameOverCheckNeeded = true;
     private long celebrationStartedAt;
     private GameEngine.Phase lastSeenPhase = GameEngine.Phase.HOME;
 
@@ -144,12 +156,17 @@ final class GameView extends View {
         }
     }
 
-    private long lastAnimationFrameAt;
+    private final GameFramePacer framePacer = new GameFramePacer();
 
     private final Runnable loop = new Runnable() {
         @Override public void run() {
             if (!loopRunning) return;
             long now = SystemClock.uptimeMillis();
+            boolean wasAnimating = !paused && hasVisualAnimation();
+            if (wasAnimating && !framePacer.shouldAdvance(now, isTelevision())) {
+                GameView.this.postOnAnimation(this);
+                return;
+            }
             GameEngine.Phase phaseBefore = engine.getPhase();
             if (!paused) {
                 engine.tick();
@@ -158,16 +175,10 @@ final class GameView extends View {
                 lastSeenPhase = engine.getPhase();
                 lastTick = now;
             } else lastAntClockAt = 0;
-            boolean animating = hasVisualAnimation();
-            boolean tvDevice = (getResources().getConfiguration().uiMode
-                & android.content.res.Configuration.UI_MODE_TYPE_MASK)
-                == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
-            if (engine.getPhase() != phaseBefore || (animating && (!tvDevice || now - lastAnimationFrameAt >= 30L))) {
-                invalidate();
-                lastAnimationFrameAt = now;
-            }
+            boolean animating = !paused && hasVisualAnimation();
+            if (engine.getPhase() != phaseBefore || wasAnimating || animating) invalidate();
             if (animating) GameView.this.postOnAnimation(this);
-            else handler.postDelayed(this, 180L);
+            else { framePacer.idle(); handler.postDelayed(this, 180L); }
         }
     };
 
@@ -175,11 +186,23 @@ final class GameView extends View {
         super(context);
         this.engine = engine;
         this.soundManager = soundManager;
+        this.versionLabel = readVersionLabel(context);
         this.scene = new GameSceneStyle(getResources());
         setFocusable(true);
         setFocusableInTouchMode(true);
         for (int i = 0; i < optionRects.length; i++) optionRects[i] = new RectF();
         for (int i = 0; i < slotRects.length; i++) slotRects[i] = new RectF();
+    }
+
+    private static String readVersionLabel(Context context) {
+        try {
+            String version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+            if (version == null || version.isEmpty()) return "";
+            int suffix = version.indexOf('-');
+            return "v" + (suffix < 0 ? version : version.substring(0, suffix));
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            return "";
+        }
     }
 
     void startLoop() {
@@ -191,6 +214,12 @@ final class GameView extends View {
         for (GroupFlight flight : groupFlights) if (flight != null) return true;
         for (ColumnShift shift : columnShifts) if (shift != null) return true;
         return false;
+    }
+
+    private boolean isTelevision() {
+        return isTv() || (getResources().getConfiguration().uiMode
+            & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+            == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
     void stopLoop() { loopRunning = false; handler.removeCallbacks(loop); }
@@ -279,7 +308,9 @@ final class GameView extends View {
 
     private void clearVisuals() {
         endRush = false;
+        for (AntRunner runner : antRunners) releaseRoute(runner.approachRoute);
         antRunners.clear();
+        gameOverCheckNeeded = true;
         for (int i = 0; i < groupFlights.length; i++) groupFlights[i] = null;
         for (int i = 0; i < nextAntSearchAt.length; i++) nextAntSearchAt[i] = 0L;
         reservedCells = null;
@@ -298,6 +329,7 @@ final class GameView extends View {
         GameEngine.Group[] old = {engine.getOption(index), engine.getOption(index + 3), engine.getOption(index + 6)};
         float fromX = optionRects[index].centerX(), fromY = optionRects[index].centerY();
         if (!engine.chooseOption(index)) return;
+        gameOverCheckNeeded = true;
         long now = SystemClock.uptimeMillis();
         columnShifts[index] = new ColumnShift(old, engine.getOption(index + 6), now);
         groupFlights[freeSlot] = new GroupFlight(selected, fromX, fromY, now);
@@ -309,6 +341,7 @@ final class GameView extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        long drawStarted = System.nanoTime();
         super.onDraw(canvas);
         width = canvas.getWidth(); height = canvas.getHeight();
         canvas.drawColor(PETROL);
@@ -316,6 +349,9 @@ final class GameView extends View {
         else if (engine.getPhase() == GameEngine.Phase.GAME_OVER) drawGameOver(canvas);
         else drawGame(canvas);
         if (paused) drawPause(canvas);
+        if (loopRunning && !paused && hasVisualAnimation()) {
+            framePacer.drawn(SystemClock.uptimeMillis(), (System.nanoTime() - drawStarted) / 1_000_000f, isTelevision());
+        }
     }
 
     private boolean isTv() { return width > height; }
@@ -366,6 +402,10 @@ final class GameView extends View {
             min * (tv ? .032f : .044f), CREAM, true, alignment);
         text(canvas, "Cor e símbolo sempre combinam", textX, height * (tv ? .906f : .938f),
             min * (tv ? .026f : .036f), MUTED, false, alignment);
+        if (!versionLabel.isEmpty()) {
+            text(canvas, versionLabel, width * .965f, height * .974f,
+                min * (tv ? .022f : .028f), MUTED, false, Paint.Align.RIGHT);
+        }
     }
 
     private void drawGame(Canvas canvas) {
@@ -466,48 +506,65 @@ final class GameView extends View {
     }
 
     private void drawCachedTiles(Canvas canvas, int rows, int cols, float cell) {
-        int pixelWidth = Math.max(1, Math.round(cols * cell));
-        int pixelHeight = Math.max(1, Math.round(rows * cell));
-        boolean resize = boardCache == null || boardCache.getWidth() != pixelWidth || boardCache.getHeight() != pixelHeight;
-        boolean redraw = resize || rows != boardCacheRows || cols != boardCacheCols
-            || engine.getBoardRevision() != boardCacheRevision || Math.abs(cell - boardCacheCell) > .5f;
-        if (!redraw) {
-            drawRect.set(boardLeft, boardTop, boardLeft + cols * cell, boardTop + rows * cell);
-            canvas.drawBitmap(boardCache, null, drawRect, null);
-            return;
-        }
+        boolean resize = boardChunks == null || rows != boardCacheRows || cols != boardCacheCols
+            || Math.abs(cell - boardCacheCell) > .01f;
         if (resize) {
-            if (boardCache != null) boardCache.recycle();
-            boardCache = Bitmap.createBitmap(pixelWidth, pixelHeight, Bitmap.Config.ARGB_8888);
-            boardCacheCanvas.setBitmap(boardCache);
-        } else {
-            boardCache.eraseColor(android.graphics.Color.TRANSPARENT);
+            chunkColumns = (cols + BOARD_CHUNK_CELLS - 1) / BOARD_CHUNK_CELLS;
+            int chunkRows = (rows + BOARD_CHUNK_CELLS - 1) / BOARD_CHUNK_CELLS;
+            boardChunks = new Bitmap[chunkRows * chunkColumns];
+            for (int cr = 0; cr < chunkRows; cr++) for (int cc = 0; cc < chunkColumns; cc++) {
+                int nr = Math.min(BOARD_CHUNK_CELLS, rows - cr * BOARD_CHUNK_CELLS);
+                int nc = Math.min(BOARD_CHUNK_CELLS, cols - cc * BOARD_CHUNK_CELLS);
+                boardChunks[cr * chunkColumns + cc] = Bitmap.createBitmap(
+                    Math.max(1, Math.round(nc * cell)), Math.max(1, Math.round(nr * cell)), Bitmap.Config.ARGB_8888);
+            }
         }
-        float inset = Math.max(1f, cell * .035f);
-        for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) {
-            if (!engine.isCellAlive(r, c)) continue;
-            int colorIndex = engine.getCellColor(r, c);
-            tileRect.set(c * cell + inset, r * cell + inset,
-                (c + 1) * cell - inset, (r + 1) * cell - inset);
-            paint.setColor(GameEngine.COLORS[colorIndex][0]); paint.setStyle(Paint.Style.FILL);
-            boardCacheCanvas.drawRoundRect(tileRect, cell * .11f, cell * .11f, paint);
-            paint.setColor(0x55304445); paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, cell * .018f));
-            boardCacheCanvas.drawRoundRect(tileRect, cell * .11f, cell * .11f, paint);
-            drawSymbol(boardCacheCanvas, tileRect.centerX(), tileRect.centerY(), cell * .26f, colorIndex, 0xDFFFFFFF);
+        if (resize || engine.getBoardRevision() != boardCacheRevision) {
+            float inset = Math.max(1f, cell * .035f);
+            for (int i = 0; i < boardChunks.length; i++) {
+                Bitmap chunk = boardChunks[i];
+                chunk.eraseColor(android.graphics.Color.TRANSPARENT);
+                boardCacheCanvas.setBitmap(chunk);
+                int firstRow = (i / chunkColumns) * BOARD_CHUNK_CELLS;
+                int firstCol = (i % chunkColumns) * BOARD_CHUNK_CELLS;
+                for (int r = firstRow; r < Math.min(rows, firstRow + BOARD_CHUNK_CELLS); r++)
+                    for (int c = firstCol; c < Math.min(cols, firstCol + BOARD_CHUNK_CELLS); c++) {
+                        if (!engine.isCellAlive(r, c)) continue;
+                        int colorIndex = engine.getCellColor(r, c);
+                        float x = (c - firstCol) * cell, y = (r - firstRow) * cell;
+                        tileRect.set(x + inset, y + inset, x + cell - inset, y + cell - inset);
+                        paint.setColor(GameEngine.COLORS[colorIndex][0]); paint.setStyle(Paint.Style.FILL);
+                        boardCacheCanvas.drawRoundRect(tileRect, cell * .11f, cell * .11f, paint);
+                        paint.setColor(0x55304445); paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(Math.max(1f, cell * .018f));
+                        boardCacheCanvas.drawRoundRect(tileRect, cell * .11f, cell * .11f, paint);
+                        drawSymbol(boardCacheCanvas, tileRect.centerX(), tileRect.centerY(), cell * .26f, colorIndex, 0xDFFFFFFF);
+                    }
+            }
+            boardCacheRows = rows; boardCacheCols = cols;
+            boardCacheRevision = engine.getBoardRevision();
+            boardCacheCell = cell;
         }
-        boardCacheRows = rows; boardCacheCols = cols;
-        boardCacheRevision = engine.getBoardRevision();
-        boardCacheCell = cell;
-        drawRect.set(boardLeft, boardTop, boardLeft + cols * cell, boardTop + rows * cell);
-        canvas.drawBitmap(boardCache, null, drawRect, null);
+        for (int i = 0; i < boardChunks.length; i++) {
+            int firstRow = (i / chunkColumns) * BOARD_CHUNK_CELLS;
+            int firstCol = (i % chunkColumns) * BOARD_CHUNK_CELLS;
+            int nr = Math.min(BOARD_CHUNK_CELLS, rows - firstRow);
+            int nc = Math.min(BOARD_CHUNK_CELLS, cols - firstCol);
+            drawRect.set(boardLeft + firstCol * cell, boardTop + firstRow * cell,
+                boardLeft + (firstCol + nc) * cell, boardTop + (firstRow + nr) * cell);
+            canvas.drawBitmap(boardChunks[i], null, drawRect, null);
+        }
     }
 
     private void clearCachedCell(int cellIndex) {
-        if (boardCache == null || boardCacheRevision != engine.getBoardRevision() || cellIndex < 0) return;
+        if (boardChunks == null || boardCacheRevision != engine.getBoardRevision() || cellIndex < 0) return;
         int cols = engine.getCols(), row = cellIndex / cols, col = cellIndex % cols;
-        tileRect.set(col * boardCacheCell - 1f, row * boardCacheCell - 1f,
-            (col + 1) * boardCacheCell + 1f, (row + 1) * boardCacheCell + 1f);
+        int chunk = (row / BOARD_CHUNK_CELLS) * chunkColumns + col / BOARD_CHUNK_CELLS;
+        if (chunk >= boardChunks.length) return;
+        boardCacheCanvas.setBitmap(boardChunks[chunk]);
+        float x = (col % BOARD_CHUNK_CELLS) * boardCacheCell;
+        float y = (row % BOARD_CHUNK_CELLS) * boardCacheCell;
+        tileRect.set(x, y, x + boardCacheCell, y + boardCacheCell);
         boardCacheCanvas.save();
         boardCacheCanvas.clipRect(tileRect);
         boardCacheCanvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
@@ -540,7 +597,7 @@ final class GameView extends View {
             long elapsed = antClock - runner.started;
             if (runner.stage == AntRunner.TO_BLOCK && elapsed >= ANT_TO_BLOCK_MS) {
                 GameEngine.Group group = engine.getSlot(runner.slotIndex);
-                if (group != null && engine.collectCell(runner.slotIndex, runner.targetCell)) {
+                if (group != null && engine.collectLaunchedCell(runner.slotIndex, runner.targetCell)) {
                     if (runner.color != GameEngine.BLACK_COLOR) clearCachedCell(runner.targetCell);
                     saveNeeded = true;
                     if (engine.getSlot(runner.slotIndex) == null) playSound("group");
@@ -551,31 +608,36 @@ final class GameView extends View {
                     runner.homeDelta = shortestPerimeterDelta(runner.homeStartDistance, homeDistance, perimeterLength());
                     runner.slotIndex = -1;
                     runner.started = antClock;
-                } else antRunners.remove(i);
+                } else { releaseRoute(runner.approachRoute); antRunners.remove(i); }
             } else if (runner.stage == AntRunner.TO_HOME && elapsed >= ANT_TO_HOME_MS) {
+                releaseRoute(runner.approachRoute);
                 antRunners.remove(i);
                 playSound("step");
             }
         }
 
         int cellCount = engine.getRows() * engine.getCols();
-        int targetCount = cellCount * 5;
-        if (reservedCells == null || reservedCells.length != targetCount) reservedCells = new boolean[targetCount];
-        else Arrays.fill(reservedCells, false);
-        for (AntRunner runner : antRunners) if (runner.stage == AntRunner.TO_BLOCK && runner.targetCell >= 0) reservedCells[runner.targetCell] = true;
+        boolean reservationsReady = false;
         float startDistance = boardBounds.width();
         for (int slot = 0; slot < GameEngine.SLOT_COUNT; slot++) {
             GameEngine.Group group = engine.getSlot(slot);
             if (group == null || groupFlights[slot] != null || antClock < nextAntSearchAt[slot]) continue;
             nextAntSearchAt[slot] = antClock + 160L;
+            if (!reservationsReady) {
+                int targetCount = cellCount * 5;
+                if (reservedCells == null || reservedCells.length != targetCount) reservedCells = new boolean[targetCount];
+                else Arrays.fill(reservedCells, false);
+                for (AntRunner runner : antRunners) if (runner.stage == AntRunner.TO_BLOCK && runner.targetCell >= 0) reservedCells[runner.targetCell] = true;
+                reservationsReady = true;
+            }
             int launched = countOutboundAnts(slot);
             int waveLimit = Math.min(MAX_OUTBOUND_PER_SLOT, group.remaining);
             while (launched < waveLimit && antRunners.size() < MAX_ACTIVE_ANTS) {
                 int target = findAvailableCell(group.color, reservedCells);
                 if (target < 0) break;
-                int[] route = new int[(engine.getRows() + 2) * (engine.getCols() + 2)];
+                int[] route = acquireRoute((engine.getRows() + 2) * (engine.getCols() + 2));
                 int routeCount = engine.fillApproachRoute(target, route);
-                if (routeCount == 0) break;
+                if (routeCount == 0) { releaseRoute(route); break; }
                 float targetDistance = outsideNodePerimeterDistance(route[0]);
                 AntRunner runner = new AntRunner(slot, target, group.color, targetDistance,
                     slotRects[slot].centerX(), slotRects[slot].centerY(), antClock + slot * 40L + launched * ANT_STAGGER_MS);
@@ -596,7 +658,10 @@ final class GameView extends View {
             engine.saveCurrentRun();
             lastRunSaveAt = now;
         }
-        engine.checkGameOver();
+        if (saveNeeded || gameOverCheckNeeded) {
+            engine.checkGameOver();
+            gameOverCheckNeeded = false;
+        }
         if (engine.getTotalRemaining() == 0 && antRunners.isEmpty() && noFlights()) {
             engine.finishFigure();
             if (engine.getPhase() == GameEngine.Phase.CELEBRATE) {
@@ -604,6 +669,18 @@ final class GameView extends View {
                 playSound("win");
             }
         }
+    }
+
+    private int[] acquireRoute(int length) {
+        while (!routeBuffers.isEmpty()) {
+            int[] route = routeBuffers.removeLast();
+            if (route.length == length) return route;
+        }
+        return new int[length];
+    }
+
+    private void releaseRoute(int[] route) {
+        if (route != null && routeBuffers.size() < MAX_ACTIVE_ANTS) routeBuffers.addLast(route);
     }
 
     private int countOutboundAnts(int slot) {
@@ -738,16 +815,25 @@ final class GameView extends View {
     }
 
     private void drawCarriedBlock(Canvas canvas, float x, float y, float size, int colorIndex) {
-        drawRect.set(x - size * .5f, y - size * .5f, x + size * .5f, y + size * .5f);
-        paint.setColor(GameEngine.COLORS[colorIndex][0]); paint.setStyle(Paint.Style.FILL);
-        if (colorIndex == GameEngine.BLACK_COLOR) {
-            canvas.drawRoundRect(drawRect, size * .14f, size * .14f, paint);
-            return;
+        if (carriedAtlas == null) {
+            carriedAtlas = Bitmap.createBitmap(64 * GameEngine.COLORS.length, 64, Bitmap.Config.ARGB_8888);
+            Canvas atlas = new Canvas(carriedAtlas);
+            for (int color = 0; color < GameEngine.COLORS.length; color++) {
+                float cx = color * 64 + 32f;
+                drawRect.set(cx - 27f, 5f, cx + 27f, 59f);
+                paint.setColor(GameEngine.COLORS[color][0]); paint.setStyle(Paint.Style.FILL);
+                atlas.drawRoundRect(drawRect, 7f, 7f, paint);
+                if (color != GameEngine.BLACK_COLOR) {
+                    paint.setColor(INK); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3.8f);
+                    atlas.drawRoundRect(drawRect, 7f, 7f, paint);
+                    drawSymbol(atlas, cx, 32f, 14.6f, color, WHITE);
+                }
+            }
         }
-        canvas.drawRoundRect(drawRect, size * .14f, size * .14f, paint);
-        paint.setColor(INK); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.2f, size * .07f));
-        canvas.drawRoundRect(drawRect, size * .14f, size * .14f, paint);
-        drawSymbol(canvas, x, y, size * .27f, colorIndex, WHITE);
+        badgeSource.set(colorIndex * 64, 0, (colorIndex + 1) * 64, 64);
+        float half = size * (32f / 54f);
+        drawRect.set(x - half, y - half, x + half, y + half);
+        canvas.drawBitmap(carriedAtlas, badgeSource, drawRect, spritePaint);
     }
 
     private void drawNest(Canvas canvas, float cell) {
@@ -801,10 +887,21 @@ final class GameView extends View {
     }
 
     private void drawGroupBadge(Canvas canvas, float cx, float cy, float radius, GameEngine.Group group) {
-        if (group.color != GameEngine.BLACK_COLOR) {
-            drawSymbol(canvas, cx, cy + radius * .075f, radius, group.color, GameEngine.COLORS[group.color][1]);
+        if (badgeAtlas == null) {
+            badgeAtlas = Bitmap.createBitmap(96 * GameEngine.COLORS.length, 96, Bitmap.Config.ARGB_8888);
+            Canvas atlas = new Canvas(badgeAtlas);
+            for (int color = 0; color < GameEngine.COLORS.length; color++) {
+                float x = color * 96 + 48f;
+                if (color != GameEngine.BLACK_COLOR) {
+                    drawSymbol(atlas, x, 48f + 36f * .075f, 36f, color, GameEngine.COLORS[color][1]);
+                }
+                drawSymbol(atlas, x, 48f, 36f, color, GameEngine.COLORS[color][0]);
+            }
         }
-        drawSymbol(canvas, cx, cy, radius, group.color, GameEngine.COLORS[group.color][0]);
+        badgeSource.set(group.color * 96, 0, (group.color + 1) * 96, 96);
+        float half = radius * (48f / 36f);
+        drawRect.set(cx - half, cy - half, cx + half, cy + half);
+        canvas.drawBitmap(badgeAtlas, badgeSource, drawRect, spritePaint);
         String count = group.remaining >= 0 && group.remaining < GROUP_COUNTS.length
             ? GROUP_COUNTS[group.remaining] : Integer.toString(group.remaining);
         float fontSize = radius * (count.length() > 1 ? .82f : .98f);
@@ -839,6 +936,8 @@ final class GameView extends View {
             drawCachedOptions(canvas, area);
             return;
         }
+        drawCachedWells(canvas, area);
+        drawOptionFocus(canvas);
         for (int i = 0; i < GameEngine.OPTION_COUNT; i++) {
             int row = i / 3, col = i % 3;
             float left = area.left + col * (cardW + gapX);
@@ -847,9 +946,6 @@ final class GameView extends View {
             card.set(left, top, left + cardW, top + cardH);
             GameEngine.Group group = engine.getOption(i);
             boolean selectable = row == 0;
-            boolean groupCanStart = group != null;
-            scene.queueWell(canvas, card, selectable && groupCanStart,
-                selectable && groupCanStart && i == focusedOption && isTv());
             if (columnShifts[col] != null && now - columnShifts[col].started < 260) continue;
             if (group != null) {
                 drawGroupBadge(canvas, card.centerX(), card.centerY(),
@@ -876,6 +972,26 @@ final class GameView extends View {
             if (t >= 1f) columnShifts[col] = null;
         }
         canvas.restoreToCount(saved);
+    }
+
+    private void drawCachedWells(Canvas canvas, RectF area) {
+        int width = Math.max(1, Math.round(area.width())), height = Math.max(1, Math.round(area.height()));
+        int signature = 0;
+        for (int i = 0; i < 3; i++) if (engine.getOption(i) != null) signature |= 1 << i;
+        boolean resize = wellsCache == null || wellsCache.getWidth() != width || wellsCache.getHeight() != height;
+        if (resize || signature != wellsCacheSignature) {
+            if (resize) {
+                wellsCache = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                wellsCacheCanvas.setBitmap(wellsCache);
+            } else wellsCache.eraseColor(android.graphics.Color.TRANSPARENT);
+            for (int i = 0; i < GameEngine.OPTION_COUNT; i++) {
+                RectF card = optionRects[i];
+                optionLocal.set(card.left - area.left, card.top - area.top, card.right - area.left, card.bottom - area.top);
+                scene.queueWell(wellsCacheCanvas, optionLocal, i < 3 && (signature & (1 << i)) != 0, false);
+            }
+            wellsCacheSignature = signature;
+        }
+        canvas.drawBitmap(wellsCache, null, area, null);
     }
 
     private void drawCachedOptions(Canvas canvas, RectF area) {
@@ -905,6 +1021,10 @@ final class GameView extends View {
             optionsCacheSignature = signature;
         }
         canvas.drawBitmap(optionsCache, null, area, null);
+        drawOptionFocus(canvas);
+    }
+
+    private void drawOptionFocus(Canvas canvas) {
         if (isTv() && optionAvailable(focusedOption)) {
             RectF card = optionRects[focusedOption];
             float radius = Math.min(card.width(), card.height()) * .19f;

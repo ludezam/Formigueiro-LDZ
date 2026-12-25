@@ -39,6 +39,7 @@ final class GameEngine {
     private int[] outsideParent;
     private int[] outsideDistance;
     private boolean outsideDirty = true;
+    private boolean approachTreeValid;
     private int remainingCells;
     private boolean[] outlineAlive = new boolean[0];
     private int outlineRemaining;
@@ -314,11 +315,44 @@ final class GameEngine {
     int fillApproachRoute(int cellIndex, int[] route) {
         if (board == null || cellIndex < 0) return 0;
         boolean[][] outside = outsideEmpty();
-        int rows = getRows(), cols = getCols(), h = rows + 2, w = cols + 2, count = h * w;
+        if (!approachTreeValid) rebuildApproachTree(outside);
+        int cols = getCols(), w = cols + 2;
+        int target = -1, bestDistance = Integer.MAX_VALUE;
+        int tileCount = getRows() * cols;
+        if (cellIndex >= tileCount) {
+            int edge = cellIndex - tileCount;
+            if (edge >= outlineAlive.length || !outlineAlive[edge]) return 0;
+            int r = edge / 4 / cols + 1, c = edge / 4 % cols + 1, side = edge % 4;
+            int direction = side == 0 ? 0 : side == 1 ? 3 : side == 2 ? 1 : 2;
+            int owner = r * w + c, neighbor = (r + OUTSIDE_DR[direction]) * w + c + OUTSIDE_DC[direction];
+            if (outsideDistance[owner] >= 0) { target = owner; bestDistance = outsideDistance[owner]; }
+            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) {
+                target = neighbor; bestDistance = outsideDistance[neighbor];
+            }
+        } else {
+            int r = cellIndex / cols + 1, c = cellIndex % cols + 1;
+            for (int d = 0; d < 4; d++) {
+                int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d], neighbor = nr * w + nc;
+                if (!blockedBetween(r, c, nr, nc, d) && outsideDistance[neighbor] >= 0
+                        && outsideDistance[neighbor] < bestDistance) {
+                    target = neighbor; bestDistance = outsideDistance[neighbor];
+                }
+            }
+        }
+        if (target < 0 || route == null || route.length < bestDistance + 1) return 0;
+        int cursor = target;
+        for (int i = bestDistance; i >= 0; i--) {
+            route[i] = cursor;
+            cursor = outsideParent[cursor];
+        }
+        return bestDistance + 1;
+    }
+
+    private void rebuildApproachTree(boolean[][] outside) {
+        int h = outside.length, w = outside[0].length, count = h * w;
         if (outsideParent == null || outsideParent.length != count) {
             outsideParent = new int[count];
             outsideDistance = new int[count];
-            outsideQueue = new int[count];
         }
         Arrays.fill(outsideParent, -1);
         Arrays.fill(outsideDistance, -1);
@@ -347,41 +381,7 @@ final class GameEngine {
                 outsideQueue[tail++] = next;
             }
         }
-        int target = -1, bestDistance = Integer.MAX_VALUE;
-        int tileCount = rows * cols;
-        if (cellIndex >= tileCount) {
-            int edge = cellIndex - tileCount, row = edge / 4 / cols, col = edge / 4 % cols, side = edge % 4;
-            if (edge < 0 || edge >= outlineAlive.length || !outlineAlive[edge]) return 0;
-            int r = row + 1, c = col + 1;
-            int direction = side == 0 ? 0 : side == 1 ? 3 : side == 2 ? 1 : 2;
-            int owner = r * w + c, neighbor = (r + OUTSIDE_DR[direction]) * w + c + OUTSIDE_DC[direction];
-            if (outsideDistance[owner] >= 0) { target = owner; bestDistance = outsideDistance[owner]; }
-            if (outsideDistance[neighbor] >= 0 && outsideDistance[neighbor] < bestDistance) {
-                target = neighbor; bestDistance = outsideDistance[neighbor];
-            }
-        } else {
-            int row = cellIndex / cols, col = cellIndex % cols;
-            int r = row + 1, c = col + 1;
-            for (int d = 0; d < 4; d++) {
-                int nr = r + OUTSIDE_DR[d], nc = c + OUTSIDE_DC[d], neighbor = nr * w + nc;
-                if (!blockedBetween(r, c, nr, nc, d) && outsideDistance[neighbor] >= 0
-                        && outsideDistance[neighbor] < bestDistance) {
-                    target = neighbor; bestDistance = outsideDistance[neighbor];
-                }
-            }
-        }
-        if (target < 0 || bestDistance < 0 || route == null || route.length < bestDistance + 1) return 0;
-        int routeCount = 0, cursor = target;
-        while (true) {
-            route[routeCount++] = cursor;
-            int parent = outsideParent[cursor];
-            if (parent == cursor) break;
-            cursor = parent;
-        }
-        for (int i = 0, j = routeCount - 1; i < j; i++, j--) {
-            int temp = route[i]; route[i] = route[j]; route[j] = temp;
-        }
-        return routeCount;
+        approachTreeValid = true;
     }
 
     boolean cellIsExposed(int index, int color) {
@@ -403,20 +403,66 @@ final class GameEngine {
         if (phase != Phase.PLAYING || slotIndex < 0 || slotIndex >= slots.length) return false;
         Group group = slots[slotIndex];
         if (group == null || !cellIsExposed(cellIndex, group.color)) return false;
+        return removeCell(slotIndex, cellIndex, group);
+    }
+
+    // A launched ant already has a verified route. During play the board only
+    // loses obstacles, so that route cannot become blocked before arrival.
+    boolean collectLaunchedCell(int slotIndex, int cellIndex) {
+        if (phase != Phase.PLAYING || board == null || slotIndex < 0 || slotIndex >= slots.length || cellIndex < 0) return false;
+        Group group = slots[slotIndex];
+        if (group == null) return false;
+        int cols = getCols(), tileCount = getRows() * cols;
         if (group.color == BLACK_COLOR) {
-            int edge = cellIndex - getRows() * getCols();
-            outlineAlive[edge] = false;
-            outlineRemaining--;
-            outsideDirty = true;
+            int edge = cellIndex - tileCount;
+            if (edge < 0 || edge >= outlineAlive.length || !outlineAlive[edge]) return false;
         } else {
-            int cols = getCols();
-            board[cellIndex / cols][cellIndex % cols].alive = false;
-            remainingCells--;
-            outsideDirty = true;
+            if (cellIndex >= tileCount) return false;
+            Cell cell = board[cellIndex / cols][cellIndex % cols];
+            if (!cell.alive || cell.color != group.color) return false;
         }
+        return removeCell(slotIndex, cellIndex, group);
+    }
+
+    private boolean removeCell(int slotIndex, int cellIndex, Group group) {
+        removeBoardTarget(cellIndex);
         group.remaining--;
         if (group.remaining <= 0) slots[slotIndex] = null;
         return true;
+    }
+
+    private void removeBoardTarget(int cellIndex) {
+        int cols = getCols(), tileCount = getRows() * cols;
+        int edge = cellIndex - tileCount;
+        if (edge >= 0) {
+            outlineAlive[edge] = false;
+            outlineRemaining--;
+        } else {
+            board[cellIndex / cols][cellIndex % cols].alive = false;
+            remainingCells--;
+        }
+        approachTreeValid = false;
+        if (outsideDirty || outsideCache == null) return;
+
+        // A removal only adds a passage. Any new reachable cells are reached
+        // through the removed tile or across the removed outline segment.
+        int tile = edge >= 0 ? edge / 4 : cellIndex;
+        int row = tile / cols + 1, col = tile % cols + 1;
+        if (edge >= 0) {
+            int side = edge % 4;
+            int direction = side == 0 ? 0 : side == 1 ? 3 : side == 2 ? 1 : 2;
+            int nr = row + OUTSIDE_DR[direction], nc = col + OUTSIDE_DC[direction];
+            if (outsideCache[row][col]) floodOutsideFrom(row, col);
+            else if (outsideCache[nr][nc]) floodOutsideFrom(nr, nc);
+        } else {
+            for (int direction = 0; direction < 4; direction++) {
+                int nr = row + OUTSIDE_DR[direction], nc = col + OUTSIDE_DC[direction];
+                if (outsideCache[nr][nc] && !blockedBetween(row, col, nr, nc, direction)) {
+                    floodOutsideFrom(row, col);
+                    break;
+                }
+            }
+        }
     }
 
     void finishFigure() {
@@ -592,14 +638,7 @@ final class GameEngine {
             while (count < max) {
                 int found = nextExposedCell(color, null);
                 if (found < 0) break;
-                if (color == BLACK_COLOR) {
-                    outlineAlive[found - getRows() * getCols()] = false;
-                    outlineRemaining--;
-                } else {
-                    board[found / getCols()][found % getCols()].alive = false;
-                    remainingCells--;
-                }
-                outsideDirty = true;
+                removeBoardTarget(found);
                 count++;
             }
             if (count > 0) plan.add(new Group(color, count, count));
@@ -648,17 +687,24 @@ final class GameEngine {
 
     private boolean[][] outsideEmpty() {
         if (!outsideDirty && outsideCache != null) return outsideCache;
+        approachTreeValid = false;
         int h = getRows() + 2, w = getCols() + 2;
         if (outsideCache == null || outsideCache.length != h || outsideCache[0].length != w) {
             outsideCache = new boolean[h][w];
             outsideQueue = new int[h * w];
-            outsideParent = new int[h * w];
-            outsideDistance = new int[h * w];
         } else {
             for (boolean[] row : outsideCache) Arrays.fill(row, false);
         }
+        floodOutsideFrom(0, 0);
+        outsideDirty = false;
+        return outsideCache;
+    }
+
+    private void floodOutsideFrom(int row, int col) {
+        int h = outsideCache.length, w = outsideCache[0].length;
         int head = 0, tail = 0;
-        outsideQueue[tail++] = 0; outsideCache[0][0] = true;
+        outsideCache[row][col] = true;
+        outsideQueue[tail++] = row * w + col;
         while (head < tail) {
             int pos = outsideQueue[head++], r = pos / w, c = pos % w;
             for (int i = 0; i < 4; i++) {
@@ -672,53 +718,61 @@ final class GameEngine {
                 }
             }
         }
-        outsideDirty = false;
-        return outsideCache;
     }
 
     private void save() {
         if (phase != Phase.PLAYING || board == null) return;
         try {
-            JSONObject root = new JSONObject();
-            root.put("rules_version", 3);
-            root.put("cleaned", cleaned); root.put("level", level); root.put("figure", figureName);
-            JSONArray remainingFigures = new JSONArray();
-            for (String name : figureBag) remainingFigures.put(name);
-            root.put("figure_bag", remainingFigures);
-            JSONArray rows = new JSONArray();
-            for (Cell[] row : board) {
-                JSONArray line = new JSONArray();
-                for (Cell cell : row) line.put(cell.alive ? cell.color : -1);
-                rows.put(line);
+            // Keep the existing save format while avoiding a JSON object and
+            // boxed number for every tile on the UI thread.
+            StringBuilder json = new StringBuilder(512 + getRows() * getCols() * 4 + outlineAlive.length + queue.size() * 44);
+            json.append("{\"rules_version\":3,\"cleaned\":").append(cleaned)
+                .append(",\"level\":").append(level).append(",\"figure\":").append(JSONObject.quote(figureName))
+                .append(",\"figure_bag\":[");
+            for (int i = 0; i < figureBag.size(); i++) {
+                if (i > 0) json.append(',');
+                json.append(JSONObject.quote(figureBag.get(i)));
             }
-            root.put("board", rows);
-            root.put("outline_remaining", outlineRemaining);
-            StringBuilder outline = new StringBuilder(outlineAlive.length);
-            for (boolean alive : outlineAlive) outline.append(alive ? '1' : '0');
-            root.put("outline_bits", outline.toString());
-            root.put("queue", writeGroups(queue));
-            root.put("options", writeGroupArray(options));
-            root.put("slots", writeGroupArray(slots));
-            prefs.edit().putString(SAVE_KEY, root.toString()).apply();
+            json.append("],\"board\":[");
+            for (int r = 0; r < board.length; r++) {
+                if (r > 0) json.append(',');
+                json.append('[');
+                for (int c = 0; c < board[r].length; c++) {
+                    if (c > 0) json.append(',');
+                    Cell cell = board[r][c];
+                    json.append(cell.alive ? cell.color : -1);
+                }
+                json.append(']');
+            }
+            json.append("],\"outline_remaining\":").append(outlineRemaining).append(",\"outline_bits\":\"");
+            for (boolean alive : outlineAlive) json.append(alive ? '1' : '0');
+            json.append("\",\"queue\":[");
+            for (int i = 0; i < queue.size(); i++) {
+                if (i > 0) json.append(',');
+                appendGroup(json, queue.get(i));
+            }
+            json.append("],\"options\":");
+            appendGroups(json, options);
+            json.append(",\"slots\":");
+            appendGroups(json, slots);
+            json.append('}');
+            prefs.edit().putString(SAVE_KEY, json.toString()).apply();
         } catch (Exception ignored) { }
     }
 
-    private JSONArray writeGroups(List<Group> groups) throws Exception {
-        JSONArray result = new JSONArray();
-        for (Group group : groups) result.put(writeGroup(group));
-        return result;
+    private void appendGroups(StringBuilder json, Group[] groups) {
+        json.append('[');
+        for (int i = 0; i < groups.length; i++) {
+            if (i > 0) json.append(',');
+            appendGroup(json, groups[i]);
+        }
+        json.append(']');
     }
 
-    private JSONArray writeGroupArray(Group[] groups) throws Exception {
-        JSONArray result = new JSONArray();
-        for (Group group : groups) result.put(group == null ? JSONObject.NULL : writeGroup(group));
-        return result;
-    }
-
-    private JSONObject writeGroup(Group group) throws Exception {
-        JSONObject item = new JSONObject();
-        item.put("color", group.color); item.put("total", group.total); item.put("remaining", group.remaining);
-        return item;
+    private void appendGroup(StringBuilder json, Group group) {
+        if (group == null) { json.append("null"); return; }
+        json.append("{\"color\":").append(group.color).append(",\"total\":").append(group.total)
+            .append(",\"remaining\":").append(group.remaining).append('}');
     }
 
     private Group readGroup(Object value) throws Exception {
