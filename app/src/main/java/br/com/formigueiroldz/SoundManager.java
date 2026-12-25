@@ -9,6 +9,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 final class SoundManager {
+    private static final float MUSIC_VOLUME = .50f;
+    private static final float VICTORY_VOLUME = .62f;
+    private static final float EFFECTS_VOLUME = .62f;
     private final SharedPreferences prefs;
     private final SoundPool pool;
     private final Map<String, Integer> samples = new HashMap<>();
@@ -32,7 +35,7 @@ final class SoundManager {
         music = MediaPlayer.create(app, R.raw.formigueiro_music_wood);
         if (music != null) {
             music.setLooping(true);
-            music.setVolume(.17f, .17f);
+            music.setVolume(MUSIC_VOLUME, MUSIC_VOLUME);
         }
     }
 
@@ -61,7 +64,8 @@ final class SoundManager {
     void play(String name) {
         if (!effectsEnabled) return;
         Integer id = samples.get(name);
-        if (id != null) pool.play(id, .62f, .62f, 1, 0, 1f);
+        float volume = "win".equals(name) ? VICTORY_VOLUME : EFFECTS_VOLUME;
+        if (id != null) pool.play(id, volume, volume, 1, 0, 1f);
     }
 
     void release() {
