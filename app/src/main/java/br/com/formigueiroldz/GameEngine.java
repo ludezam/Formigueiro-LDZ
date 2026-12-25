@@ -26,6 +26,7 @@ final class GameEngine {
     static final String[] COLOR_NAMES = {"rosa", "ciano", "lima", "laranja", "roxo", "amarelo", "folha", "azul", "preto"};
     private static final int MAX_ANTS_PER_GROUP = 30;
     private static final String SAVE_KEY = "run_json";
+    private static final String CHECKPOINT_KEY = "checkpoint_json";
     private static final int[] OUTSIDE_DR = {-1, 1, 0, 0};
     private static final int[] OUTSIDE_DC = {0, 0, -1, 1};
     private final SharedPreferences prefs;
@@ -137,7 +138,10 @@ final class GameEngine {
     Group getSlot(int index) { return index < 0 || index >= slots.length ? null : slots[index]; }
     int getCellColor(int row, int col) { return board[row][col].color; }
     boolean isCellAlive(int row, int col) { return board[row][col].alive; }
-    boolean hasSavedRun() { return prefs.contains(SAVE_KEY); }
+    boolean hasSavedRun() { return prefs.contains(SAVE_KEY) || hasCheckpoint(); }
+    boolean hasCurrentRun() { return prefs.contains(SAVE_KEY); }
+    boolean hasCheckpoint() { return prefs.contains(CHECKPOINT_KEY); }
+    int getCheckpoint() { return prefs.getInt("checkpoint_level", 0); }
     void reloadDownloadedFigures() {
         downloadedFigures.clear();
         if (!downloadedPack.isFile()) return;
@@ -175,6 +179,7 @@ final class GameEngine {
     int getBoardRevision() { return boardRevision; }
 
     void newRun() {
+        prefs.edit().remove(CHECKPOINT_KEY).remove("checkpoint_level").remove(SAVE_KEY).apply();
         cleaned = 0;
         level = 0;
         figureBag.clear();
@@ -186,8 +191,18 @@ final class GameEngine {
 
     void resumeRun() {
         String raw = prefs.getString(SAVE_KEY, null);
-        if (raw == null || !restore(raw)) newRun();
+        if (raw == null && hasCheckpoint()) { resumeCheckpoint(); return; }
+        if (raw == null || !restore(raw)) {
+            if (hasCheckpoint()) resumeCheckpoint(); else newRun();
+        }
         else { phase = Phase.PLAYING; save(); }
+    }
+
+    void resumeCheckpoint() {
+        String raw = prefs.getString(CHECKPOINT_KEY, null);
+        if (raw == null || !restore(raw)) { newRun(); return; }
+        phase = Phase.PLAYING;
+        save();
     }
 
     void saveCurrentRun() { save(); }
@@ -219,8 +234,6 @@ final class GameEngine {
     void tick() {
         if (phase == Phase.CELEBRATE) {
             if (SystemClock.uptimeMillis() >= celebrationEndsAt) {
-                level++;
-                startFigure();
                 phase = Phase.PLAYING;
                 save();
             }
@@ -413,9 +426,18 @@ final class GameEngine {
             best = cleaned;
             prefs.edit().putInt("best", best).apply();
         }
+        // Prepare and save the next mosaic before displaying the celebration.
+        // This also preserves progress if the app closes during the animation.
+        level++;
+        startFigure();
+        save();
+        if (cleaned % 10 == 0) {
+            String snapshot = prefs.getString(SAVE_KEY, null);
+            if (snapshot != null) prefs.edit().putString(CHECKPOINT_KEY, snapshot)
+                .putInt("checkpoint_level", cleaned).apply();
+        }
         phase = Phase.CELEBRATE;
         celebrationEndsAt = SystemClock.uptimeMillis() + 3600;
-        prefs.edit().remove(SAVE_KEY).apply();
     }
 
     void checkGameOver() {

@@ -39,8 +39,6 @@ final class UpdateManager {
     }
 
     void checkForUpdates() {
-        long last = prefs.getLong("checked_at", 0);
-        if (System.currentTimeMillis() - last < 6L * 60L * 60L * 1000L) return;
         worker.execute(() -> {
             HttpURLConnection connection = null;
             try {

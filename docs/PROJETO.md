@@ -35,6 +35,8 @@ espaços de espera.
   partida.
 - Ao limpar o mosaico, começa outro automaticamente. O recorde local conta
   mosaicos limpos na maior sequência. A partida atual também pode ser retomada.
+- A cada 10 mosaicos concluídos, o jogo grava um marco. Após travar, o jogador
+  pode voltar ao último marco e continuar a sequência dali.
 
 ## Áudio e momentos de jogo
 
@@ -56,6 +58,11 @@ espaços de espera.
   pacotes de figuras. Ele pede confirmação antes de baixar, usa Wi-Fi quando
   disponível e permite dados móveis.
 - Os APKs ficam disponíveis no repositório público `ludezam/Formigueiro-LDZ`.
+- Ao abrir, o jogo consulta o lançamento mais recente e oferece a atualização
+  do APK correspondente ao aparelho. O usuário confirma o download e a
+  instalação no Android. Sem internet, a partida continua disponível.
+- O APK baixado é conferido pelo hash, identificador, versão e assinatura
+  antes de ser entregue ao instalador do Android.
 
 ## Direção visual
 

@@ -228,7 +228,7 @@ final class GameView extends View {
             if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
                 gameOverFocus = 1 - gameOverFocus;
             } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
-                if (gameOverFocus == 0) startNewRun();
+                if (gameOverFocus == 0) retryFromGameOver();
                 else {
                     engine.showHome();
                     clearVisuals();
@@ -254,6 +254,14 @@ final class GameView extends View {
         clearVisuals();
         engine.newRun();
         focusedOption = 0;
+        gameOverFocus = 0;
+        lastSeenPhase = engine.getPhase();
+    }
+
+    private void retryFromGameOver() {
+        if (!engine.hasCheckpoint()) { startNewRun(); return; }
+        clearVisuals();
+        engine.resumeCheckpoint();
         gameOverFocus = 0;
         lastSeenPhase = engine.getPhase();
     }
@@ -341,7 +349,7 @@ final class GameView extends View {
         y += buttonH + gap;
         if (saved) {
             continueRect.set(centerX - half, y, centerX + half, y + buttonH);
-            drawButton(canvas, continueRect, "Continuar partida", GameEngine.COLORS[1][0],
+            drawButton(canvas, continueRect, engine.hasCurrentRun() ? "Continuar partida" : "Voltar ao marco " + engine.getCheckpoint(), GameEngine.COLORS[1][0],
                 false, homeFocus == 1 && tv);
             y += buttonH + gap;
         }
@@ -930,7 +938,8 @@ final class GameView extends View {
         float y = height * .65f;
         float gap = height * .023f;
         playRect.set(width * .5f - bw * .5f, y, width * .5f + bw * .5f, y + bh);
-        drawButton(canvas, playRect, "Nova sequência", LIME, true, gameOverFocus == 0 && tv);
+        drawButton(canvas, playRect, engine.hasCheckpoint() ? "Voltar ao marco " + engine.getCheckpoint() : "Nova sequência",
+            LIME, true, gameOverFocus == 0 && tv);
         homeRect.set(playRect.left, playRect.bottom + gap, playRect.right, playRect.bottom + gap + bh);
         drawButton(canvas, homeRect, "Voltar ao início", GameEngine.COLORS[2][0], false, gameOverFocus == 1 && tv);
     }
@@ -1172,7 +1181,7 @@ final class GameView extends View {
             else if (continueRect.contains(x, y) && engine.hasSavedRun()) { clearVisuals(); engine.resumeRun(); lastSeenPhase = engine.getPhase(); }
             else if (playRect.contains(x, y)) startNewRun();
         } else if (engine.getPhase() == GameEngine.Phase.GAME_OVER) {
-            if (playRect.contains(x, y)) startNewRun();
+            if (playRect.contains(x, y)) retryFromGameOver();
             else if (homeRect.contains(x, y)) { engine.showHome(); clearVisuals(); lastSeenPhase = engine.getPhase(); }
         } else if (engine.getPhase() == GameEngine.Phase.PLAYING) {
             if (pauseRect.contains(x, y)) paused = true;
