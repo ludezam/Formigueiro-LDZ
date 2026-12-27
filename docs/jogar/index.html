@@ -7,6 +7,9 @@
   <meta name="description" content="Jogue Formigueiro LDZ no navegador e limpe os mosaicos com seus grupos de formigas.">
   <title>Formigueiro LDZ</title>
   <link rel="icon" href="./assets/ant-icon.png">
+  <link rel="apple-touch-icon" href="./assets/pwa-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="./styles.css?v=0262">
 </head>
 <body>
@@ -17,6 +20,7 @@
         <span>Formigueiro <b>LDZ</b></span>
       </a>
       <nav class="header-actions" aria-label="Controles do jogo">
+        <button id="install" class="quiet-button" type="button" hidden>Instalar jogo</button>
         <button id="music-toggle" class="quiet-button" type="button" aria-pressed="false">Música desligada</button>
         <button id="effects-toggle" class="quiet-button" type="button" aria-pressed="true">Efeitos ligados</button>
         <button id="help" class="quiet-button" type="button">Como jogar</button>
@@ -83,5 +87,6 @@
     </div>
   </dialog>
   <script type="module" src="./app.js?v=0261"></script>
+  <script src="./pwa.js"></script>
 </body>
 </html>

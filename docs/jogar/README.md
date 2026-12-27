@@ -19,6 +19,18 @@ instalar. Para testar o motor
 node --test docs/jogar/tests/*.test.mjs
 ~~~
 
+## Instalar como aplicativo
+
+No navegador compatível, use **Instalar jogo** quando o botão aparecer.
+No iPhone ou iPad, abra o menu Compartilhar do Safari e escolha
+ **Adicionar à Tela de Início**. Após o primeiro acesso com internet,
+o navegador armazena os arquivos para jogar offline. A instalação depende
+do suporte do navegador e de HTTPS ou localhost.
+
+Ao alterar arquivos publicados, incremente a versão do cache em `sw.js`
+e atualize a lista de arquivos e as versões das URLs com parâmetros em
+`index.html` e `sw.js` quando necessário.
+
 ## Hospedagem
 
 Publique o conteúdo da pasta `docs/jogar` em uma hospedagem estática que sirva
