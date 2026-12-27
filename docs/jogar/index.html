@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c3542">
+  <meta name="description" content="Jogue Formigueiro LDZ no navegador e limpe os mosaicos com seus grupos de formigas.">
+  <title>Formigueiro LDZ</title>
+  <link rel="icon" href="./assets/ant-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=0261">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./" aria-label="Formigueiro LDZ, início">
+        <img src="./assets/ant-icon.png" alt="" width="46" height="46">
+        <span>Formigueiro <b>LDZ</b></span>
+      </a>
+      <nav class="header-actions" aria-label="Controles do jogo">
+        <button id="music-toggle" class="quiet-button" type="button" aria-pressed="false">Música desligada</button>
+        <button id="effects-toggle" class="quiet-button" type="button" aria-pressed="true">Efeitos ligados</button>
+        <button id="help" class="quiet-button" type="button">Como jogar</button>
+        <button id="pause" class="quiet-button" type="button">Pausar</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="playfield" id="playfield">
+      <section class="mosaic" aria-labelledby="figure-name">
+        <div class="mosaic-heading">
+          <div>
+            <p class="eyebrow" id="mosaic-number">Mosaico 1</p>
+            <h1 id="figure-name">Formigueiro</h1>
+          </div>
+          <span id="speed-badge" class="speed-badge" hidden>Velocidade 2×</span>
+        </div>
+        <div class="board-wrap" id="board-wrap">
+          <canvas id="board" role="img" aria-label="Mosaico do jogo"></canvas>
+          <div id="celebration" class="celebration" hidden aria-live="polite">
+            <div class="celebration-card">
+              <span>Banquete no formigueiro!</span>
+              <strong>Mosaico limpo!</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="console" aria-label="Controles da partida">
+        <section class="slots-section" aria-labelledby="slots-title">
+          <div class="section-heading">
+            <h2 id="slots-title">Formigas em campo</h2>
+            <span id="slot-count" class="count">0 / 5</span>
+          </div>
+          <div id="slots" class="slots"></div>
+          <p class="hint">Os espaços liberam quando o grupo termina de sair.</p>
+        </section>
+        <section class="options-section" aria-labelledby="options-title">
+          <div class="section-heading">
+            <h2 id="options-title">Escolha na primeira linha</h2>
+          </div>
+          <div id="options" class="options"></div>
+          <p class="hint">As linhas de baixo sobem quando você escolhe um grupo.</p>
+        </section>
+        <div class="progress-strip">
+          <span id="best">Recorde 0</span>
+          <span id="checkpoint">Sem marco</span>
+        </div>
+      </aside>
+      <canvas id="travel" aria-hidden="true"></canvas>
+    </div>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+    <footer class="page-footer">
+      <span>Formigueiro LDZ</span>
+      <span id="web-version">Web · v0.2.6</span>
+    </footer>
+  </main>
+
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="dialog-content">
+      <button class="close-button" id="close-panel" type="button" aria-label="Fechar">×</button>
+      <div id="panel-body"></div>
+    </div>
+  </dialog>
+  <script type="module" src="./app.js?v=0261"></script>
+</body>
+</html>

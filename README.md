@@ -21,6 +21,10 @@ Para gerar a versão do celular, execute
 Em outro computador, use o Gradle Wrapper com `:app:assembleTvDebug` e
 `:app:assemblePhoneDebug`.
 
+## Jogo no navegador
+
+Jogue em [Formigueiro LDZ no navegador](https://ludezam.github.io/Formigueiro-LDZ/jogar/). O código web está em [docs/jogar](docs/jogar/).
+
 ## Distribuição
 
 Os APKs de depuração são assinados para instalação direta. Os dois arquivos
