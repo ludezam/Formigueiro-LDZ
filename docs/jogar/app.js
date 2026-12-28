@@ -1,8 +1,24 @@
-import { GameEngine, COLORS, BLACK_COLOR } from './game-engine.js';
-import { GameRenderer } from './renderer.js';
+import { GameEngine, COLORS, BLACK_COLOR } from './game-engine.js?v=0263';
+import { GameRenderer } from './renderer.js?v=0263';
+import { cachedPack, checkPack } from './content-pack.js?v=0263';
 
 const $ = id => document.getElementById(id);
 const engine = new GameEngine();
+let contentStorage = null;
+try { contentStorage = localStorage; } catch { /* armazenamento indisponível */ }
+const savedPack = cachedPack(contentStorage);
+if (savedPack) engine.setFigures(savedPack.figures);
+async function refreshFigures() {
+  if (!navigator.onLine || !contentStorage) return;
+  const pack = await checkPack(contentStorage);
+  if (!pack) return;
+  engine.setFigures(pack.figures);
+  const notice = document.getElementById('pack-notice');
+  notice.textContent = 'Novos mosaicos disponíveis nas próximas fases.';
+  notice.hidden = false;
+  setTimeout(() => { notice.hidden = true; }, 8000);
+}
+window.addEventListener('online', refreshFigures);
 const optionButtons = [], slotElements = [];
 const colorNames = ['rosa', 'ciano', 'lima', 'laranja', 'roxo', 'amarelo', 'verde', 'azul', 'preto'];
 const shapeNames = ['círculo', 'triângulo', 'quadrado', 'losango', 'estrela', 'hexágono', 'folha', 'onda', 'contorno'];
@@ -231,6 +247,7 @@ window.addEventListener('pagehide', () => engine.save());
 
 if (!engine.hasSavedRun() || !engine.resumeRun()) engine.newRun();
 updateHud();
+refreshFigures();
 function frame(time) {
   const dt = lastTime ? Math.min(80, Math.max(0, time - lastTime)) : 0;
   lastTime = time;

@@ -1,9 +1,9 @@
 // Increment this version when changing any bundled game files.
 const CACHE_PREFIX = 'formigueiro-ldz-jogar-';
-const CACHE = CACHE_PREFIX + 'v1';
+const CACHE = CACHE_PREFIX + 'v2';
 const FILES = [
-  './', './index.html', './styles.css?v=0262', './app.js?v=0261',
-  './game-engine.js', './renderer.js', './pwa.js', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=0263', './app.js?v=0263',
+  './game-engine.js?v=0263', './renderer.js?v=0263', './content-pack.js?v=0263', './pwa.js', './manifest.webmanifest',
   './assets/ant-icon.png', './assets/home-mascot.jpg',
   './assets/pwa-192.png', './assets/pwa-512.png', './assets/pwa-maskable-512.png',
   './assets/formigueiro_ant_steps.wav', './assets/formigueiro_block_pick.wav',

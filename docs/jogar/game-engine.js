@@ -14,6 +14,7 @@ export class GameEngine {
     }
     this.storage = storage || null;
     this.random = random;
+    this.figures = FIGURES.slice();
     this.state = blank();
     this.state.best = Number(this._read(BEST)) || 0;
     const checkpoint = this._json(CHECK);
@@ -34,6 +35,16 @@ export class GameEngine {
   _remove(key) { try { this.storage?.removeItem(key); } catch { /* private browsing */ } }
   _json(key) { try { const value=this._read(key); return value ? JSON.parse(value) : null; } catch { return null; } }
   _event(name) { if (this._events.length < 100) this._events.push(name); }
+  setFigures(figures) {
+    const catalog = new Map(FIGURES.map(f => [f.name, f]));
+    for (const figure of figures) if (!catalog.has(figure.name)) catalog.set(figure.name, figure);
+    const previous = new Set(this.figures.map(f => f.name));
+    if (this._bag.length) {
+      for (const name of catalog.keys()) if (!previous.has(name) && name !== this.state.figureName) this._bag.push(name);
+      this._shuffle(this._bag);
+    }
+    this.figures = [...catalog.values()];
+  }
   drainEvents() { return this._events.splice(0); }
   hasSavedRun() { return !!this._read(RUN) || this.hasCheckpoint(); }
   hasCurrentRun() { return !!this._read(RUN); }
@@ -82,14 +93,14 @@ export class GameEngine {
   }
   _nextFigure() {
     if (!this._bag.length) {
-      this._bag=this._shuffle(FIGURES.map(f=>f.name));
+      this._bag=this._shuffle(this.figures.map(f=>f.name));
       if (this._bag.length>1 && this._bag[0]===this.state.figureName)
         [this._bag[0],this._bag[1]]=[this._bag[1],this._bag[0]];
     }
     const desired=Math.min(8,3+Math.min(5,Math.floor(this.state.cleaned/3))+this._rand(2));
     let distance=Infinity, choices=[];
     for(let i=0;i<this._bag.length;i++) {
-      const f=FIGURES.find(x=>x.name===this._bag[i]);
+      const f=this.figures.find(x=>x.name===this._bag[i]);
       if(!f || (this._bag.length>1 && f.name===this.state.figureName)) continue;
       const kinds=new Set(f.rows.join('').replace(/[^A-H]/g,'')).size, d=Math.abs(kinds-desired);
       if(d<distance) { distance=d; choices=[]; }
@@ -97,7 +108,7 @@ export class GameEngine {
     }
     if(!choices.length) { this._bag=[]; return this._nextFigure(); }
     const name=this._bag.splice(choices[this._rand(choices.length)],1)[0];
-    return FIGURES.find(f=>f.name===name);
+    return this.figures.find(f=>f.name===name);
   }
   _startFigure() {
     const s=this.state, f=this._nextFigure(), cols=Math.max(...f.rows.map(r=>r.length));

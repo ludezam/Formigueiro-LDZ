@@ -1,4 +1,4 @@
-import { COLORS, BLACK_COLOR } from './game-engine.js';
+import { COLORS, BLACK_COLOR } from './game-engine.js?v=0263';
 
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
