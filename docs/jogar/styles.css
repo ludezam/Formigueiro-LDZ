@@ -102,7 +102,7 @@ dialog::backdrop { background: #061e27b8; }
 .dialog-content p, .dialog-content li { color: var(--muted); line-height: 1.55; }
 .dialog-content ul { padding-left: 20px; }
 .dialog-content li + li { margin-top: 7px; }
-.dialog-art { width: 100%; max-height: 140px; object-fit: cover; border-radius: 13px; margin: 4px 0 15px; }
+.dialog-art { width: 100%; height: auto; display: block; border-radius: 13px; margin: 4px 0 15px; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
 .primary-button { background: var(--lime); color: var(--deep); border-color: var(--lime); }
 .primary-button:hover { background: #e4f67d; }

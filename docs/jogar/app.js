@@ -178,7 +178,7 @@ function openPanel(type) {
   panelType = type; setPaused(true);
   const body = $('panel-body');
   if (type === 'help') {
-    body.innerHTML = '<h2 id="panel-title">Como jogar</h2><img class="dialog-art" src="./assets/home-mascot.jpg" alt="">' +
+    body.innerHTML = '<h2 id="panel-title">Como jogar</h2><img class="dialog-art" src="./assets/home-mascot.jpg?v=027" alt="">' +
       '<ul><li>Escolha um dos três grupos da primeira linha. Ele ocupa um dos cinco espaços.</li>' +
       '<li>As formigas retiram blocos da sua cor quando há um caminho livre pela borda. O contorno preto também precisa ser retirado.</li>' +
       '<li>Cor e símbolo identificam cada grupo. As linhas de baixo sobem conforme você joga.</li>' +

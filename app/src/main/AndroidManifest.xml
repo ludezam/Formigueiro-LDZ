@@ -6,7 +6,7 @@
     <application
         android:allowBackup="true"
         android:banner="@drawable/tv_banner"
-        android:icon="@drawable/ant_icon"
+        android:icon="@mipmap/ic_launcher"
         android:label="Formigueiro LDZ"
         android:theme="@style/AppTheme">
         <provider

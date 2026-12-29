@@ -1,17 +1,17 @@
 // Increment this version when changing any bundled game files.
 const CACHE_PREFIX = 'formigueiro-ldz-jogar-';
-const CACHE = CACHE_PREFIX + 'v2';
+const CACHE = CACHE_PREFIX + 'v3';
 const FILES = [
-  './', './index.html', './styles.css?v=0263', './app.js?v=0263',
+  './', './index.html', './styles.css?v=0264', './app.js?v=0264',
   './game-engine.js?v=0263', './renderer.js?v=0263', './content-pack.js?v=0263', './pwa.js', './manifest.webmanifest',
-  './assets/ant-icon.png', './assets/home-mascot.jpg',
-  './assets/pwa-192.png', './assets/pwa-512.png', './assets/pwa-maskable-512.png',
+  './assets/ant-icon.png?v=027', './assets/home-mascot.jpg?v=027',
+  './assets/pwa-192.png?v=027', './assets/pwa-512.png?v=027', './assets/pwa-maskable-512.png?v=027',
   './assets/formigueiro_ant_steps.wav', './assets/formigueiro_block_pick.wav',
   './assets/formigueiro_group_done.wav', './assets/formigueiro_lose_soft.wav',
   './assets/formigueiro_music_wood.wav', './assets/formigueiro_win_party.wav'
 ];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(path => new Request(path, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
